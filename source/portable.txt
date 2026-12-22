@@ -1,0 +1,7 @@
+LightNote Portable
+
+Jalankan LightNote.exe. Tidak perlu di-install.
+Semua setting, Memory, dan tab yang belum disimpan ada di folder "Data" di sebelah file ini.
+
+Kalau mau dipindah, pindahkan SELURUH folder ini.
+Jangan hapus file portable.txt: tanpa file ini LightNote jalan sebagai versi biasa.

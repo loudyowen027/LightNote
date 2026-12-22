@@ -1,0 +1,5 @@
+*.exe
+*.zip
+source/bin/
+Data/
+desktop.ini
