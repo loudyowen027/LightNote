@@ -25,6 +25,7 @@ Requires 64-bit Windows 10 or 11 with .NET Framework 4.8. The app is not digital
 - **Calculator**: type `12.50*2+9.90*3=` and the result appears
 - **Memory**: an encrypted place for text you use often (`Ctrl+M`)
 - White, gray or black background (`Ctrl+1` / `Ctrl+2` / `Ctrl+3`)
+- **English or Indonesian** interface (View > Language). English is the default.
 
 ![Table and calculator](docs/table.png)
 

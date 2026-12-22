@@ -22,7 +22,7 @@ public class MemoryStore
         {
             using (var r = new BinaryReader(new MemoryStream(Workspace.Decrypt(File.ReadAllBytes(path)))))
             {
-                if (r.ReadInt32() != 1) throw new InvalidDataException("unknown version");
+                if (r.ReadInt32() != 1) throw new InvalidDataException(Lang.T("unknown version"));
                 for (int n = r.ReadInt32(); n > 0; n--) Items.Add(new MemoryItem { Name = r.ReadString(), Text = r.ReadString(), Secret = r.ReadBoolean() });
             }
         }
@@ -30,7 +30,7 @@ public class MemoryStore
         {
             // Keep the unreadable file: the next save must not destroy it.
             string keep = path + ".damaged-" + DateTime.Now.ToString("yyyyMMddHHmmss");
-            Problem = "Memory could not be read (" + e.Message + "). The old file was kept at " + keep;
+            Problem = Lang.T("Memory could not be read (") + e.Message + Lang.T("). The old file was kept at ") + keep;
             Items.Clear(); File.Copy(path, keep, true);
         }
     }
@@ -50,21 +50,21 @@ class MemoryDialog : Form
 {
     readonly TextBox name = new TextBox { Left = 12, Top = 30, Width = 376 };
     readonly TextBox text = new TextBox { Left = 12, Top = 80, Width = 376, Height = 130, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical };
-    readonly CheckBox secret = new CheckBox { Left = 12, Top = 216, Width = 376, Text = "Secret / password (hidden in the list)" };
+    readonly CheckBox secret = new CheckBox { Left = 12, Top = 216, Width = 376, Text = Lang.T("Secret / password (hidden in the list)") };
     public MemoryDialog(MemoryItem i)
     {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
-        Text = "Save to Memory"; ClientSize = new Size(400, 284); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-        var ok = new Button { Text = "Save", Left = 212, Top = 248, Width = 84, DialogResult = DialogResult.OK };
-        var no = new Button { Text = "Cancel", Left = 304, Top = 248, Width = 84, DialogResult = DialogResult.Cancel };
-        Controls.AddRange(new Control[] { new Label { Text = "Name (example: Office Wi-Fi)", Left = 12, Top = 10, AutoSize = true }, name, new Label { Text = "Content", Left = 12, Top = 60, AutoSize = true }, text, secret, ok, no });
+        Text = Lang.T("Save to Memory"); ClientSize = new Size(400, 284); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
+        var ok = new Button { Text = Lang.T("Save"), Left = 212, Top = 248, Width = 84, DialogResult = DialogResult.OK };
+        var no = new Button { Text = Lang.T("Cancel"), Left = 304, Top = 248, Width = 84, DialogResult = DialogResult.Cancel };
+        Controls.AddRange(new Control[] { new Label { Text = Lang.T("Name (example: Office Wi-Fi)"), Left = 12, Top = 10, AutoSize = true }, name, new Label { Text = Lang.T("Content"), Left = 12, Top = 60, AutoSize = true }, text, secret, ok, no });
         AcceptButton = ok; CancelButton = no;
         name.Text = i.Name; text.Text = i.Text.Replace("\r\n", "\n").Replace("\n", "\r\n"); secret.Checked = i.Secret;
     }
     public void Apply(MemoryItem i)
     {
         i.Text = text.Text.Replace("\r\n", "\n"); i.Secret = secret.Checked; i.Name = name.Text.Trim();
-        if (i.Name.Length == 0) { string f = i.Text.Trim().Split('\n')[0]; i.Name = i.Secret ? "Secret" : f.Length > 40 ? f.Substring(0, 40) : f; }
+        if (i.Name.Length == 0) { string f = i.Text.Trim().Split('\n')[0]; i.Name = i.Secret ? Lang.T("Secret") : f.Length > 40 ? f.Substring(0, 40) : f; }
     }
     public bool Empty { get { return text.TextLength == 0; } }
 }
@@ -80,6 +80,7 @@ class MemoryPanel : Panel
     Theme theme = Theme.All[1];
     public event Action<MemoryItem> Insert, CopyItem; public event Action Leave2;
 
+    public void Translate() { Lang.Apply(add); Lang.Apply(head); Lang.Apply(help); Lang.Apply(list.ContextMenuStrip.Items); }
     public MemoryPanel(MemoryStore s)
     {
         store = s; Dock = DockStyle.Right; Width = 230; Padding = new Padding(8, 6, 8, 6); Visible = false;
@@ -130,7 +131,7 @@ class MemoryPanel : Panel
         if (h) { e.Handled = true; e.SuppressKeyPress = true; }
     }
 
-    void Try(Action a) { try { a(); } catch (Exception e) { MessageBox.Show(FindForm(), "Memory could not be saved: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); } }
+    void Try(Action a) { try { a(); } catch (Exception e) { MessageBox.Show(FindForm(), Lang.T("Memory could not be saved: ") + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); } }
     public void AddNew(string text)
     {
         var i = new MemoryItem { Text = text };
@@ -145,7 +146,7 @@ class MemoryPanel : Panel
     void Remove()
     {
         MemoryItem i = Sel; if (i == null) return;
-        if (MessageBox.Show(FindForm(), "Delete \"" + i.Name + "\" from Memory?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (MessageBox.Show(FindForm(), Lang.T("Delete \"") + i.Name + Lang.T("\" from Memory?"), "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         store.Items.Remove(i); Try(store.Save);
     }
 

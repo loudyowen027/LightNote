@@ -32,12 +32,12 @@ public static class Vault
     }
     static byte[] Unseal(byte[] k, byte[] s)
     {
-        if (s.Length < 64) throw new CryptographicException("The data is truncated.");
+        if (s.Length < 64) throw new CryptographicException(Lang.T("The data is truncated."));
         using (var aes = Aes.Create()) using (var mac = new HMACSHA256(Cut(k, 32, 32)))
         {
             byte[] want = mac.ComputeHash(s, 0, s.Length - 32); int diff = 0;
             for (int i = 0; i < 32; i++) diff |= want[i] ^ s[s.Length - 32 + i];
-            if (diff != 0) throw new CryptographicException("Wrong password or damaged data.");
+            if (diff != 0) throw new CryptographicException(Lang.T("Wrong password or damaged data."));
             aes.Key = Cut(k, 0, 32); aes.IV = Cut(s, 0, 16);
             using (var d = aes.CreateDecryptor()) return d.TransformFinalBlock(s, 16, s.Length - 48);
         }
@@ -54,8 +54,8 @@ public static class Vault
     public static byte[] Pbkdf2(string password, byte[] salt, int rounds)
     {
         IntPtr h; byte[] pw = Encoding.UTF8.GetBytes(password), o = new byte[32];
-        if (BCryptOpenAlgorithmProvider(out h, "SHA256", null, 8) != 0) throw new CryptographicException("SHA256 is not available."); // 8 = HMAC
-        try { if (BCryptDeriveKeyPBKDF2(h, pw, pw.Length, salt, salt.Length, (ulong)rounds, o, o.Length, 0) != 0) throw new CryptographicException("PBKDF2 failed."); }
+        if (BCryptOpenAlgorithmProvider(out h, "SHA256", null, 8) != 0) throw new CryptographicException(Lang.T("SHA256 is not available.")); // 8 = HMAC
+        try { if (BCryptDeriveKeyPBKDF2(h, pw, pw.Length, salt, salt.Length, (ulong)rounds, o, o.Length, 0) != 0) throw new CryptographicException(Lang.T("PBKDF2 failed.")); }
         finally { BCryptCloseAlgorithmProvider(h, 0); }
         return o;
     }
@@ -69,7 +69,7 @@ public static class Vault
     {
         if (Has(b, Open_)) return Cut(b, 4, b.Length - 4);
         if (!Has(b, Magic)) return ProtectedData.Unprotect(b, null, DataProtectionScope.CurrentUser);
-        if (key == null) throw new CryptographicException("A password is required.");
+        if (key == null) throw new CryptographicException(Lang.T("A password is required."));
         return Unseal(key, Cut(b, 4, b.Length - 4));
     }
 
@@ -86,8 +86,8 @@ public static class Vault
     {
         string f = Path.Combine(dataDir, "key.dat"); byte[] b = File.ReadAllBytes(f);
         if (Has(b, Encoding.ASCII.GetBytes("LNK0"))) { mode = Mode.None; key = null; file = f; return true; }
-        if (!Has(b, Encoding.ASCII.GetBytes("LNK1")) || b.Length < 24 + 64) throw new InvalidDataException("key.dat is damaged.");
-        int rounds = BitConverter.ToInt32(b, 4); if (rounds < 1000 || rounds > 10000000) throw new InvalidDataException("key.dat is damaged.");
+        if (!Has(b, Encoding.ASCII.GetBytes("LNK1")) || b.Length < 24 + 64) throw new InvalidDataException(Lang.T("key.dat is damaged."));
+        int rounds = BitConverter.ToInt32(b, 4); if (rounds < 1000 || rounds > 10000000) throw new InvalidDataException(Lang.T("key.dat is damaged."));
         try { key = Unseal(Derive(password, Cut(b, 8, 16), rounds), Cut(b, 24, b.Length - 24)); }
         catch (CryptographicException) { return false; }
         mode = Mode.Password; file = f; return true;
@@ -105,7 +105,7 @@ public static class Vault
         if (Has(File.ReadAllBytes(f), Encoding.ASCII.GetBytes("LNK0"))) return Unlock(dataDir, "");
         string error = "";
         for (;;)
-            using (var d = new PasswordForm(false, error)) { if (d.ShowDialog() != DialogResult.OK) return false; if (Unlock(dataDir, d.Password)) return true; error = "Wrong password, try again."; }
+            using (var d = new PasswordForm(false, error)) { if (d.ShowDialog() != DialogResult.OK) return false; if (Unlock(dataDir, d.Password)) return true; error = Lang.T("Wrong password, try again."); }
     }
     public static bool Change(IWin32Window owner)
     {
@@ -121,12 +121,12 @@ public class PasswordForm : Form
     {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
         Text = "LightNote Portable"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-        var info = new Label { Left = 14, Top = 12, Width = 332, Height = create ? 70 : 20, Text = create ? "Create a password to lock Memory and unsaved tabs. You will need it every time you open LightNote Portable, and it cannot be recovered.\nLeave it blank for no lock (data is not encrypted)." : "Enter your password:" };
+        var info = new Label { Left = 14, Top = 12, Width = 332, Height = create ? 70 : 20, Text = create ? Lang.T("Create a password to lock Memory and unsaved tabs. You will need it every time you open LightNote Portable, and it cannot be recovered.\nLeave it blank for no lock (data is not encrypted).") : Lang.T("Enter your password:") };
         a.Top = create ? 90 : 36; b.Top = 144; int y = create ? 188 : 88;
         var err = new Label { Left = 14, Top = create ? 192 : 64, Width = 160, AutoSize = true, ForeColor = Color.Firebrick, Text = error };
-        var ok = new Button { Text = "OK", Left = 176, Top = y, Width = 80, DialogResult = DialogResult.OK }; var no = new Button { Text = "Cancel", Left = 266, Top = y, Width = 80, DialogResult = DialogResult.Cancel };
-        Controls.Add(info); if (create) { info.Height = 64; Controls.Add(new Label { Text = "Password", Left = 14, Top = 82, AutoSize = true }); a.Top = 100; Controls.Add(a); Controls.Add(new Label { Text = "Repeat password", Left = 14, Top = 132, AutoSize = true }); b.Top = 150; Controls.Add(b); } else Controls.Add(a);
+        var ok = new Button { Text = "OK", Left = 176, Top = y, Width = 80, DialogResult = DialogResult.OK }; var no = new Button { Text = Lang.T("Cancel"), Left = 266, Top = y, Width = 80, DialogResult = DialogResult.Cancel };
+        Controls.Add(info); if (create) { info.Height = 64; Controls.Add(new Label { Text = "Password", Left = 14, Top = 82, AutoSize = true }); a.Top = 100; Controls.Add(a); Controls.Add(new Label { Text = Lang.T("Repeat password"), Left = 14, Top = 132, AutoSize = true }); b.Top = 150; Controls.Add(b); } else Controls.Add(a);
         Controls.Add(err); Controls.Add(ok); Controls.Add(no); ClientSize = new Size(360, y + 38); AcceptButton = ok; CancelButton = no;
-        FormClosing += delegate(object s, FormClosingEventArgs e) { if (create && DialogResult == DialogResult.OK && a.Text != b.Text) { err.Text = "Passwords do not match."; e.Cancel = true; } };
+        FormClosing += delegate(object s, FormClosingEventArgs e) { if (create && DialogResult == DialogResult.OK && a.Text != b.Text) { err.Text = Lang.T("Passwords do not match."); e.Cancel = true; } };
     }
 }

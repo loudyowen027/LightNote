@@ -45,7 +45,7 @@ public partial class Editor
     void InitGrid()
     {
         menuCol = Btn("\u25BE", delegate { Point p = PointToClient(Cursor.Position); GoTo(hoverTable, 0, hoverCol); FilterDialog(PointToScreen(p)); });
-        var tip = new ToolTip(); tip.SetToolTip(menuCol, "Sort / filter this column");
+        var tip = new ToolTip(); tip.SetToolTip(menuCol, Lang.T("Sort / filter this column"));
         Disposed += delegate { tip.Dispose(); foreach (var l in lines) l.Dispose(); menuCol.Dispose(); };
         var menu = new ContextMenuStrip(); menu.Items.Add("-");
         menu.Opening += delegate(object s, System.ComponentModel.CancelEventArgs e) { FillMenu(menu); e.Cancel = false; };
@@ -256,9 +256,9 @@ public partial class Editor
     void ShowDrag()
     {
         Hot h = drag; Rectangle b = h.Box;
-        if (h.Kind == Kind.Column) { int w = (int)Math.Round(NewTwips(h) * Scale_); Over(lines[0], new Rectangle(b.Left + w - 1, b.Top - 2, 2, b.Height + 4)); Say("Column width: " + w + " px"); }
-        else if (h.Kind == Kind.Row) { int w = (int)Math.Round(NewTwips(h) * Scale_); Over(lines[0], new Rectangle(b.Left, b.Top + w - 1, b.Width, 2)); Say("Row height: " + w + " px"); }
-        else { Size s = NewImage(h); Frame(new Rectangle(h.Dx < 0 ? b.Right - s.Width : b.Left, h.Dy < 0 ? b.Bottom - s.Height : b.Top, s.Width, s.Height)); Say("Image size: " + s.Width + " x " + s.Height + " px"); }
+        if (h.Kind == Kind.Column) { int w = (int)Math.Round(NewTwips(h) * Scale_); Over(lines[0], new Rectangle(b.Left + w - 1, b.Top - 2, 2, b.Height + 4)); Say(Lang.T("Column width: ") + w + " px"); }
+        else if (h.Kind == Kind.Row) { int w = (int)Math.Round(NewTwips(h) * Scale_); Over(lines[0], new Rectangle(b.Left, b.Top + w - 1, b.Width, 2)); Say(Lang.T("Row height: ") + w + " px"); }
+        else { Size s = NewImage(h); Frame(new Rectangle(h.Dx < 0 ? b.Right - s.Width : b.Left, h.Dy < 0 ? b.Bottom - s.Height : b.Top, s.Width, s.Height)); Say(Lang.T("Image size: ") + s.Width + " x " + s.Height + " px"); }
     }
     void Apply(Hot h)
     {
@@ -274,7 +274,7 @@ public partial class Editor
         Rectangle box; if (h != null && h.Kind == Kind.Image) Frame(h.Box);
         else if (RawCached().IndexOf('\uFFFC') >= 0 && ImageAt(RawCached(), p, 0, out box) >= 0) Frame(box);
         else if (lines[1].Visible) HideLines();
-        if (h != null) { Say(h.Kind == Kind.Image ? "Drag to resize the image" : h.Kind == Kind.Column ? "Drag to change the column width, double-click to fit" : "Drag to change the row height"); hinted = true; }
+        if (h != null) { Say(h.Kind == Kind.Image ? Lang.T("Drag to resize the image") : h.Kind == Kind.Column ? Lang.T("Drag to change the column width, double-click to fit") : Lang.T("Drag to change the row height")); hinted = true; }
         else if (hinted) { hinted = false; base.OnSelectionChanged(EventArgs.Empty); } // status bar back to normal
 
         string t = RawCached(); if (t.IndexOf('\uFFF9') < 0) return;
@@ -367,7 +367,7 @@ public partial class Editor
     // Only the view changes: nothing is removed, saving and backups always contain every row. The first row is the header.
     public void Filter(int col, Predicate<string> keep)
     {
-        Spot s = FindTable(); if (s == null) { Say("Put the cursor inside a table first."); return; }
+        Spot s = FindTable(); if (s == null) { Say(Lang.T("Put the cursor inside a table first.")); return; }
         string t = RawCached(); var rows = RowsOf(t, s.Start);
         Native.SendMessage(Handle, 0x0B, IntPtr.Zero, IntPtr.Zero);
         try
@@ -404,7 +404,7 @@ public partial class Editor
 
     public void Sort(int col, bool descending)
     {
-        Spot s = FindTable(); if (s == null) { Say("Put the cursor inside a table first."); return; }
+        Spot s = FindTable(); if (s == null) { Say(Lang.T("Put the cursor inside a table first.")); return; }
         var starts = RowsOf(s.Text, s.Start); Select(s.Start, s.End - s.Start); var rows = SafeRtf.Parse(SelectedRtf).Rows;
         if (rows.Count != starts.Count || rows.Count < 3) { GoTo(s.Start, 0, col); return; }
         var idx = new List<int>(); var key = new string[rows.Count]; var num = new decimal[rows.Count]; var isNum = new bool[rows.Count];
@@ -417,7 +417,7 @@ public partial class Editor
         });
         var o = new StringBuilder(rows[0].ToRtf()); foreach (int i in idx) o.Append(rows[i].ToRtf());
         SelectedRtf = Wrap(new SafeRtf { Body = o.ToString() });
-        bool had = HiddenRows > 0; GoTo(s.Start, 0, col); CountHidden(); if (had && HiddenRows == 0) Say("Sorted. Filter removed, all rows are shown.");
+        bool had = HiddenRows > 0; GoTo(s.Start, 0, col); CountHidden(); if (had && HiddenRows == 0) Say(Lang.T("Sorted. Filter removed, all rows are shown."));
     }
 
     void FilterDialog(Point at)
@@ -449,39 +449,39 @@ public partial class Editor
         while (m.Items.Count > 0) m.Items[0].Dispose();
         m.Renderer = new MenuRenderer(Theme); var q = m.Items; bool sel = SelectionLength > 0; Spot s = FindTable();
         Add(q, "Undo", "Ctrl+Z", CanUndo, Undo); Add(q, "Redo", "Ctrl+Y", CanRedo, Redo); q.Add(new ToolStripSeparator());
-        Add(q, "Cut", "Ctrl+X", sel, Cut); Add(q, "Copy", "Ctrl+C", sel, Copy); Add(q, "Paste", "Ctrl+V", true, SafePaste); Add(q, "Delete", "Del", sel, delegate { SelectedText = ""; });
-        Add(q, "Select all", "Ctrl+A", TextLength > 0, SelectAll);
+        Add(q, "Cut", "Ctrl+X", sel, Cut); Add(q, "Copy", "Ctrl+C", sel, Copy); Add(q, "Paste", "Ctrl+V", true, SafePaste); Add(q, Lang.T("Delete"), "Del", sel, delegate { SelectedText = ""; });
+        Add(q, Lang.T("Select all"), "Ctrl+A", TextLength > 0, SelectAll);
         string t = RawCached(); int at = SelectionStart;
         if (SelectionLength == 1 && at < t.Length && t[at] == '\uFFFC')
         {
-            q.Add(new ToolStripSeparator()); var im = Add(q, "Image size", "", true, null);
+            q.Add(new ToolStripSeparator()); var im = Add(q, Lang.T("Image size"), "", true, null);
             foreach (int p in new[] { 25, 50, 75, 100 }) { int f = p; Add(im.DropDownItems, p + "%", "", true, delegate { ImagePercent(at, f / 100.0); }); }
-            Add(im.DropDownItems, "Fit window width", "", true, delegate { ImagePercent(at, 0); });
+            Add(im.DropDownItems, Lang.T("Fit window width"), "", true, delegate { ImagePercent(at, 0); });
         }
         q.Add(new ToolStripSeparator());
         if (s != null)
         {
             int n = s.LastRow - s.Row + 1;
-            Add(q, "Insert rows above...", "", true, delegate { AskInsert(TableOp.AddRowAbove); }); Add(q, "Insert rows below...", "", true, delegate { AskInsert(TableOp.AddRow); });
-            Add(q, "Insert columns left...", "", true, delegate { AskInsert(TableOp.AddColumnLeft); }); Add(q, "Insert columns right...", "", true, delegate { AskInsert(TableOp.AddColumn); });
-            Add(q, n > 1 ? "Delete " + n + " rows" : "Delete row", "", true, delegate { EditTable(TableOp.DeleteRow); }); Add(q, "Delete column", "", true, delegate { EditTable(TableOp.DeleteColumn); }); Add(q, "Delete table", "", true, delegate { EditTable(TableOp.DeleteTable); });
+            Add(q, Lang.T("Insert rows above..."), "", true, delegate { AskInsert(TableOp.AddRowAbove); }); Add(q, Lang.T("Insert rows below..."), "", true, delegate { AskInsert(TableOp.AddRow); });
+            Add(q, Lang.T("Insert columns left..."), "", true, delegate { AskInsert(TableOp.AddColumnLeft); }); Add(q, Lang.T("Insert columns right..."), "", true, delegate { AskInsert(TableOp.AddColumn); });
+            Add(q, n > 1 ? Lang.T("Delete ") + n + Lang.T(" rows") : Lang.T("Delete row"), "", true, delegate { EditTable(TableOp.DeleteRow); }); Add(q, Lang.T("Delete column"), "", true, delegate { EditTable(TableOp.DeleteColumn); }); Add(q, Lang.T("Delete table"), "", true, delegate { EditTable(TableOp.DeleteTable); });
             q.Add(new ToolStripSeparator());
-            Add(q, "Sort A \u2192 Z / smallest first", "", true, delegate { Sort(s.Col, false); }); Add(q, "Sort Z \u2192 A / largest first", "", true, delegate { Sort(s.Col, true); });
-            Add(q, "Filter this column...", "", true, delegate { FilterDialog(Cursor.Position); });
-            if (HiddenRows > 0) Add(q, "Show all rows", "", true, ShowAllRows);
-            Add(q, "Sum the numbers above", "Ctrl+Alt+S", true, SumColumn);
+            Add(q, Lang.T("Sort A \u2192 Z / smallest first"), "", true, delegate { Sort(s.Col, false); }); Add(q, Lang.T("Sort Z \u2192 A / largest first"), "", true, delegate { Sort(s.Col, true); });
+            Add(q, Lang.T("Filter this column..."), "", true, delegate { FilterDialog(Cursor.Position); });
+            if (HiddenRows > 0) Add(q, Lang.T("Show all rows"), "", true, ShowAllRows);
+            Add(q, Lang.T("Sum the numbers above"), "Ctrl+Alt+S", true, SumColumn);
         }
-        else Add(q, sel && SelectedText.IndexOf('\t') >= 0 ? "Convert to table" : "Insert table...", "Ctrl+Alt+T", true, delegate { if (AskTable != null) AskTable(); });
+        else Add(q, sel && SelectedText.IndexOf('\t') >= 0 ? Lang.T("Convert to table") : Lang.T("Insert table..."), "Ctrl+Alt+T", true, delegate { if (AskTable != null) AskTable(); });
         q.Add(new ToolStripSeparator());
-        Add(q, "Save to Memory...", "Ctrl+Shift+M", sel, delegate { if (SaveToMemory != null) SaveToMemory(SelectedText); });
+        Add(q, Lang.T("Save to Memory..."), "Ctrl+Shift+M", sel, delegate { if (SaveToMemory != null) SaveToMemory(SelectedText); });
     }
     void AskInsert(TableOp op)
     {
         bool row = op == TableOp.AddRow || op == TableOp.AddRowAbove; Spot s = FindTable(); if (s == null) return;
         int max = row ? MaxInsertRows : MaxColumns - CellsOf(s.Text, RowAt(s.Text, SelectionStart)).Length;
-        if (max < 1) { Say("The table has reached the limit of " + MaxColumns + " columns."); return; }
-        string where = op == TableOp.AddRow ? "below" : op == TableOp.AddRowAbove ? "above" : op == TableOp.AddColumn ? "right" : "left";
-        using (var d = new CountForm(Theme, "Insert " + (row ? "rows " : "columns ") + where, row ? "Number of rows" : "Number of columns", max))
+        if (max < 1) { Say(Lang.T("The table has reached the limit of ") + MaxColumns + Lang.T(" columns.")); return; }
+        string where = op == TableOp.AddRow ? Lang.T("below") : op == TableOp.AddRowAbove ? Lang.T("above") : op == TableOp.AddColumn ? Lang.T("right") : Lang.T("left");
+        using (var d = new CountForm(Theme, Lang.T("Insert ") + (row ? Lang.T("rows ") : Lang.T("columns ")) + where, row ? Lang.T("Number of rows") : Lang.T("Number of columns"), max))
         {
             Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea; d.StartPosition = FormStartPosition.Manual;
             d.Location = new Point(Math.Max(wa.Left, Math.Min(Cursor.Position.X, wa.Right - d.Width)), Math.Max(wa.Top, Math.Min(Cursor.Position.Y, wa.Bottom - d.Height)));
@@ -489,8 +489,8 @@ public partial class Editor
         }
         Focus();
     }
-    public void FilterHere() { if (FindTable() == null) Say("Put the cursor inside a table first."); else FilterDialog(PointToScreen(GetPositionFromCharIndex(SelectionStart))); }
-    public void SortHere(bool desc) { Spot s = FindTable(); if (s == null) Say("Put the cursor inside a table first."); else Sort(s.Col, desc); }
+    public void FilterHere() { if (FindTable() == null) Say(Lang.T("Put the cursor inside a table first.")); else FilterDialog(PointToScreen(GetPositionFromCharIndex(SelectionStart))); }
+    public void SortHere(bool desc) { Spot s = FindTable(); if (s == null) Say(Lang.T("Put the cursor inside a table first.")); else Sort(s.Col, desc); }
 }
 
 public class CountForm : Form
@@ -502,7 +502,7 @@ public class CountForm : Form
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
         Text = title; FormBorderStyle = FormBorderStyle.FixedToolWindow; ShowInTaskbar = false; ClientSize = new Size(204, 82); BackColor = t.Bar; ForeColor = t.Fore;
         n.Maximum = max; n.BackColor = t.Back; n.ForeColor = t.Fore;
-        var ok = new Button { Text = "Insert", Left = 100, Top = 46, Width = 90, Height = 26, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat }; ok.FlatAppearance.BorderColor = t.Hover;
+        var ok = new Button { Text = Lang.T("Insert"), Left = 100, Top = 46, Width = 90, Height = 26, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat }; ok.FlatAppearance.BorderColor = t.Hover;
         Controls.AddRange(new Control[] { new Label { Text = label, Left = 12, Top = 15, AutoSize = true }, n, ok }); AcceptButton = ok;
         KeyPreview = true; KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) DialogResult = DialogResult.Cancel; };
         Shown += delegate { n.Focus(); n.Select(0, 9); }; // type the number right away
@@ -512,10 +512,10 @@ public class CountForm : Form
 public class FilterForm : Form
 {
     readonly TextBox find = new TextBox { Left = 10, Top = 92, Width = 220, BorderStyle = BorderStyle.FixedSingle };
-    readonly CheckBox all = new CheckBox { Left = 13, Top = 120, Width = 217, Text = "(Select all)", Checked = true };
+    readonly CheckBox all = new CheckBox { Left = 13, Top = 120, Width = 217, Text = Lang.T("(Select all)"), Checked = true };
     readonly CheckedListBox list = new CheckedListBox { Left = 10, Top = 144, Width = 220, Height = 170, CheckOnClick = true, BorderStyle = BorderStyle.None, IntegralHeight = false };
     readonly List<string> values; readonly HashSet<string> on = new HashSet<string>(StringComparer.OrdinalIgnoreCase); bool busy;
-    const string Blank = "(Blank)";
+    static string Blank { get { return Lang.T("(Blank)"); } }
     public HashSet<string> Keep
     {
         get { var k = new HashSet<string>(StringComparer.OrdinalIgnoreCase); foreach (string v in values) if (on.Contains(v) && Hit(v)) k.Add(v); return k; }
@@ -526,9 +526,9 @@ public class FilterForm : Form
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
         Text = "Filter" + (title.Length > 0 ? ": " + title : ""); FormBorderStyle = FormBorderStyle.FixedToolWindow; ShowInTaskbar = false; ClientSize = new Size(240, 356);
         BackColor = t.Bar; ForeColor = t.Fore; find.BackColor = list.BackColor = t.Back; find.ForeColor = list.ForeColor = t.Fore;
-        Button ok = B(t, "Apply", 126, 322, 104, DialogResult.OK), reset = B(t, "Show all", 10, 322, 110, DialogResult.Retry);
-        Controls.AddRange(new Control[] { B(t, "Sort A \u2192 Z / smallest first", 10, 8, 220, DialogResult.Yes), B(t, "Sort Z \u2192 A / largest first", 10, 38, 220, DialogResult.No),
-            new Label { Text = "Search, or numbers: >100, <=50", Left = 10, Top = 72, AutoSize = true }, find, all, list, reset, ok });
+        Button ok = B(t, Lang.T("Apply"), 126, 322, 104, DialogResult.OK), reset = B(t, Lang.T("Show all"), 10, 322, 110, DialogResult.Retry);
+        Controls.AddRange(new Control[] { B(t, Lang.T("Sort A \u2192 Z / smallest first"), 10, 8, 220, DialogResult.Yes), B(t, Lang.T("Sort Z \u2192 A / largest first"), 10, 38, 220, DialogResult.No),
+            new Label { Text = Lang.T("Search, or numbers: >100, <=50"), Left = 10, Top = 72, AutoSize = true }, find, all, list, reset, ok });
         AcceptButton = ok; Shown += delegate { find.Focus(); };
         KeyPreview = true; KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) DialogResult = DialogResult.Cancel; };
         find.TextChanged += delegate { Fill(); };

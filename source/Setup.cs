@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("LightNote Setup")]
 [assembly: AssemblyProduct("LightNote")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 // Per-user installer and uninstaller in one file. Needs no administrator rights.
 // Switches: /uninstall /silent /deletedata, and "/root <folder>" to redirect everything for testing.
@@ -90,7 +90,7 @@ static class Setup
         else Registry.CurrentUser.DeleteSubKeyTree(classes + @"\*\shell\LightNote", false);
 
         string un = "\"" + Un + "\" /uninstall" + (root == null ? "" : " /root \"" + root + "\"");
-        Reg(unins, "DisplayName", "LightNote"); Reg(unins, "DisplayVersion", "1.1.0"); Reg(unins, "DisplayIcon", App); Reg(unins, "InstallLocation", dir);
+        Reg(unins, "DisplayName", "LightNote"); Reg(unins, "DisplayVersion", "1.2.0"); Reg(unins, "DisplayIcon", App); Reg(unins, "InstallLocation", dir);
         Reg(unins, "UninstallString", un); Reg(unins, "QuietUninstallString", un + " /silent"); Reg(unins, "NoModify", 1); Reg(unins, "NoRepair", 1);
         Reg(unins, "EstimatedSize", (int)((new FileInfo(App).Length + new FileInfo(Un).Length) / 1024));
         SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);

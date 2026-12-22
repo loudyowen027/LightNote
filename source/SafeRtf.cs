@@ -144,7 +144,7 @@ public class SafeRtf
             if (c == '{')
             {
                 Flush(); uSkip = 0;
-                if (stack.Count > 2000) throw new InvalidDataException("Damaged RTF (nested too deeply).");
+                if (stack.Count > 2000) throw new InvalidDataException(Lang.T("Damaged RTF (nested too deeply)."));
                 stack.Push(st); st = st.Copy();
                 continue;
             }

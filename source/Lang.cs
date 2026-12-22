@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows.Forms;
+
+// Interface language. English is the default and lives in the code itself; Id holds the Indonesian texts.
+public static class Lang
+{
+    public static readonly string[] All = { "English", "Bahasa Indonesia" };
+    public static string Name = All[0];
+    static readonly ConditionalWeakTable<object, string> original = new ConditionalWeakTable<object, string>();
+
+    public static void Set(string name) { Name = name == All[1] ? All[1] : All[0]; }
+    // The language is the sixth line of settings.txt; older files do not have it.
+    public static void Load(string settings)
+    {
+        string[] l = new string[0]; try { l = File.ReadAllLines(settings); } catch (Exception) { }
+        Set(l.Length > 5 ? l[5] : "");
+    }
+    public static string T(string english)
+    {
+        string s; return Name == All[1] && Id.TryGetValue(english, out s) ? s : english;
+    }
+    public static void Apply(Control c) { c.Text = T(original.GetValue(c, delegate { return c.Text; })); }
+    public static void Apply(ToolStripItemCollection items)
+    {
+        foreach (ToolStripItem i in items)
+        {
+            var m = i as ToolStripMenuItem; if (m == null) continue;
+            m.Text = T(original.GetValue(m, delegate { return m.Text; })); Apply(m.DropDownItems);
+        }
+    }
+
+    static readonly Dictionary<string, string> Id = new Dictionary<string, string>
+    {
+        { "The cursor is already inside a table.", "Kursor sudah di dalam tabel." },
+        { "Put the cursor inside a table first.", "Taruh kursor di dalam tabel dulu." },
+        { "This table cannot be edited.", "Tabel ini tidak bisa diubah." },
+        { "60 columns at most.", "Maksimal 60 kolom." },
+        { "Filter removed, all rows are shown.", "Filter dilepas, semua baris tampil." },
+        { "Put the cursor in a table cell first.", "Taruh kursor di sel tabel dulu." },
+        { "There are no numbers above this cell.", "Tidak ada angka di atas sel ini." },
+        { "Paste failed: ", "Paste gagal: " },
+        { "Skipped, not an image: ", "Dilewati, bukan gambar: " },
+        { "BLOCKED by antivirus: ", "DIBLOKIR antivirus: " },
+        { "Sort / filter this column", "Urutkan / filter kolom ini" },
+        { "Column width: ", "Lebar kolom: " },
+        { "Row height: ", "Tinggi baris: " },
+        { "Image size: ", "Ukuran gambar: " },
+        { "Drag to resize the image", "Tarik untuk ubah ukuran gambar" },
+        { "Drag to change the column width, double-click to fit", "Tarik untuk ubah lebar kolom, dobel klik untuk pas otomatis" },
+        { "Drag to change the row height", "Tarik untuk ubah tinggi baris" },
+        { "Sorted. Filter removed, all rows are shown.", "Sudah diurutkan. Filter dilepas, semua baris tampil." },
+        { "Delete", "Hapus" },
+        { "Select all", "Pilih semua" },
+        { "Image size", "Ukuran gambar" },
+        { "Fit window width", "Pas lebar window" },
+        { "Insert rows above...", "Sisipkan baris di atas..." },
+        { "Insert rows below...", "Sisipkan baris di bawah..." },
+        { "Insert columns left...", "Sisipkan kolom di kiri..." },
+        { "Insert columns right...", "Sisipkan kolom di kanan..." },
+        { "Delete ", "Hapus " },
+        { " rows", " baris" },
+        { "Delete row", "Hapus baris" },
+        { "Delete column", "Hapus kolom" },
+        { "Delete table", "Hapus tabel" },
+        { "Sort A \u2192 Z / smallest first", "Urutkan A \u2192 Z / kecil \u2192 besar" },
+        { "Sort Z \u2192 A / largest first", "Urutkan Z \u2192 A / besar \u2192 kecil" },
+        { "Filter this column...", "Filter kolom ini..." },
+        { "Show all rows", "Tampilkan semua baris" },
+        { "Sum the numbers above", "Jumlahkan angka di atas" },
+        { "Convert to table", "Jadikan tabel" },
+        { "Insert table...", "Buat tabel..." },
+        { "Save to Memory...", "Simpan ke Memory..." },
+        { "The table has reached the limit of ", "Tabel sudah mencapai batas " },
+        { " columns.", " kolom." },
+        { "below", "di bawah" },
+        { "above", "di atas" },
+        { "right", "di kanan" },
+        { "left", "di kiri" },
+        { "Insert ", "Sisipkan " },
+        { "rows ", "baris " },
+        { "columns ", "kolom " },
+        { "Number of rows", "Jumlah baris" },
+        { "Number of columns", "Jumlah kolom" },
+        { "Insert", "Sisipkan" },
+        { "(Select all)", "(Pilih semua)" },
+        { "(Blank)", "(Kosong)" },
+        { "Apply", "Terapkan" },
+        { "Show all", "Tampilkan semua" },
+        { "Search, or numbers: >100, <=50", "Cari, atau angka: >100, <=50" },
+        { "Move Tab to New &Window", "Pindah Tab ke &Window Baru" },
+        { "This is already the only tab in this window.", "Tab ini sudah sendirian di window ini." },
+        { "&Paste (text / image)", "&Paste (teks / gambar)" },
+        { "&Code colours", "Warna &kode" },
+        { "Automatic", "Otomatis" },
+        { "Off", "Mati" },
+        { "&Next tab", "Tab &berikutnya" },
+        { "&Previous tab", "Tab &sebelumnya" },
+        { "&Table", "&Tabel" },
+        { "&Insert table...", "&Buat tabel / kolom..." },
+        { "Add &row below", "Tambah b&aris di bawah" },
+        { "Add &column to the right", "Tambah &kolom di kanan" },
+        { "Delete this row", "Hapus baris ini" },
+        { "Delete this column", "Hapus kolom ini" },
+        { "Sort A \u2192 Z", "Urutkan A \u2192 Z" },
+        { "Sort Z \u2192 A", "Urutkan Z \u2192 A" },
+        { "&Filter this column...", "&Filter kolom ini..." },
+        { "&Sum the numbers above", "&Jumlahkan angka di atas" },
+        { "Calculate &automatically when typing =", "Hitung &otomatis saat ketik =" },
+        { "&Open / close Memory", "&Buka / tutup Memory" },
+        { "&Save selected text...", "&Simpan teks terpilih..." },
+        { "Change portable &password...", "Ganti &password portable..." },
+        { "\" copied. The clipboard will be cleared in 30 seconds.", "\" di-copy. Clipboard dikosongkan 30 detik lagi." },
+        { "\" copied.", "\" di-copy." },
+        { "Copy failed: ", "Copy gagal: " },
+        { "Enter = find next, Esc = close", "Enter = cari berikutnya, Esc = tutup" },
+        { "  \u2192 add as a tab here", "  \u2192 jadi tab di sini" },
+        { "  \u2192 new window", "  \u2192 window baru" },
+        { "  \u2192 move window", "  \u2192 pindah window" },
+        { "Save changes to \"", "Simpan perubahan di \"" },
+        { "\" before closing the tab?", "\" sebelum tab ditutup?" },
+        { " tab(s) from the closed window moved here.", " tab dari window yang ditutup dipindah ke sini." },
+        { "\n\nUnsaved changes will be LOST. Close anyway?", "\n\nPerubahan yang belum disimpan akan HILANG. Tetap tutup?" },
+        { "Insert table", "Buat tabel" },
+        { "That font is not supported (TrueType only).", "Font itu tidak didukung (hanya TrueType)." },
+        { "Line ", "Baris " },
+        { ", Column ", ", Kolom " },
+        { " characters", " karakter" },
+        { "    |    FILTER ON: ", "    |    FILTER AKTIF: " },
+        { " rows hidden", " baris disembunyikan" },
+        { "    |    Result: ", "    |    Hasil: " },
+        { "    |    Sum: ", "    |    Jumlah: " },
+        { "    Average: ", "    Rata-rata: " },
+        { "    Count: ", "    Banyak: " },
+        { "Not found: ", "Tidak ketemu: " },
+        { "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif", "Gambar|*.png;*.jpg;*.jpeg;*.bmp;*.gif" },
+        { "Could not open the image: ", "Gambar gagal dibuka: " },
+        { "Could not open the file: ", "Gagal membuka file: " },
+        { "The file is larger than 100 MB and was not opened.", "File lebih dari 100 MB, tidak dibuka." },
+        { "BLOCKED: your antivirus found a threat in this file.\n\n", "DIBLOKIR: antivirus mendeteksi ancaman di file ini.\n\n" },
+        { " unsafe object(s)/image(s) removed. Opened as a copy; the original file is unchanged.", " objek/gambar tidak aman dibuang. Dibuka sebagai salinan; file asli tidak diubah." },
+        { "This is a binary file, not text. It was not opened.", "Ini file biner (bukan teks), tidak dibuka." },
+        { "Opened without an extra scan: the antivirus on this PC does not provide AMSI.", "Dibuka tanpa scan tambahan: antivirus di PC ini tidak menyediakan AMSI." },
+        { "This note contains images or tables. Plain text files cannot store them, so save it as .rtf.", "Catatan ini berisi gambar atau tabel. File teks biasa tidak bisa menyimpannya, jadi simpan sebagai .rtf." },
+        { "Note with images/tables (*.rtf)|*.rtf", "Catatan + gambar/tabel (*.rtf)|*.rtf" },
+        { "Text (*.txt)|*.txt|Note with images/tables (*.rtf)|*.rtf|All files|*.*", "Teks (*.txt)|*.txt|Catatan + gambar/tabel (*.rtf)|*.rtf|Semua file|*.*" },
+        { "Another program has changed this file since it was opened here. Overwrite it with the version in this tab?", "File ini sudah diubah oleh program lain sejak dibuka di sini. Timpa dengan versi di tab ini?" },
+        { "Could not save: ", "Gagal menyimpan: " },
+        { "Saved: ", "Tersimpan: " },
+        { "unknown version", "versi tidak dikenal" },
+        { "Memory could not be read (", "Memory tidak terbaca (" },
+        { "). The old file was kept at ", "). File lama disimpan di " },
+        { "Secret / password (hidden in the list)", "Rahasia / password (isi disembunyikan di daftar)" },
+        { "Save to Memory", "Simpan ke Memory" },
+        { "Save", "Simpan" },
+        { "Cancel", "Batal" },
+        { "Name (example: Office Wi-Fi)", "Nama (contoh: WiFi kantor)" },
+        { "Content", "Isi" },
+        { "Secret", "Rahasia" },
+        { "+ Add new", "+ Simpan baru" },
+        { "MEMORY  (type to search)", "MEMORY  (ketik untuk cari)" },
+        { "Enter = insert into note\nCtrl+C = copy, right-click = menu", "Enter = tempel ke catatan\nCtrl+C = copy, klik kanan = menu" },
+        { "Insert into note", "Tempel ke catatan" },
+        { "Memory could not be saved: ", "Memory gagal disimpan: " },
+        { "Delete \"", "Hapus \"" },
+        { "\" from Memory?", "\" dari Memory?" },
+        { "Damaged RTF (nested too deeply).", "RTF rusak (nesting terlalu dalam)." },
+        { "The data is truncated.", "Data terpotong." },
+        { "Wrong password or damaged data.", "Password salah atau data rusak." },
+        { "SHA256 is not available.", "SHA256 tidak tersedia." },
+        { "PBKDF2 failed.", "PBKDF2 gagal." },
+        { "A password is required.", "Butuh password." },
+        { "key.dat is damaged.", "key.dat rusak." },
+        { "Wrong password, try again.", "Password salah, coba lagi." },
+        { "Create a password to lock Memory and unsaved tabs. You will need it every time you open LightNote Portable, and it cannot be recovered.\nLeave it blank for no lock (data is not encrypted).", "Buat password untuk mengunci Memory dan tab yang belum disimpan. Password ini diminta tiap kali LightNote Portable dibuka, dan tidak bisa dipulihkan kalau lupa.\nKosongkan kalau tidak mau dikunci (data tidak dienkripsi)." },
+        { "Enter your password:", "Masukkan password:" },
+        { "Repeat password", "Ulangi password" },
+        { "Passwords do not match.", "Password tidak sama." },
+        { "Settings could not be saved: ", "Setting tidak tersimpan: " },
+        { "The portable password has been changed.", "Password portable sudah diganti." },
+        { "Could not change the password: ", "Password gagal diganti: " },
+        { "Session backup failed: ", "Cadangan sesi gagal: " },
+        { "Could not update the session: ", "Sesi gagal diperbarui: " },
+        { "One tab could not be restored: ", "Satu tab gagal dipulihkan: " },
+        { " (its backup is still in ", " (cadangan tetap ada di " },
+        { "The tab list was damaged; contents were restored from backups.", "Daftar tab rusak; isi dipulihkan dari cadangan." },
+        { "A backup could not be read: ", "Cadangan tidak terbaca: " },
+        { "The session could not be restored: ", "Sesi gagal dipulihkan: " },
+        { "The old session could not be deleted: ", "Sesi lama tidak bisa dihapus: " },
+        { "Could not be restored: ", "Tidak bisa dipulihkan: " },
+        { "Original file not found, contents taken from the backup: ", "File asli tidak ditemukan, isi diambil dari cadangan: " },
+        { "LightNote Portable cannot use this folder:\n", "LightNote Portable tidak bisa memakai folder ini:\n" },
+        { "Notes|*.txt;*.rtf;*.md;*.log;*.csv;*.json;*.xml;*.ini|Code|*.cs;*.js;*.ts;*.py;*.java;*.c;*.cpp;*.h;*.go;*.rs;*.php;*.html;*.css;*.sql;*.sh;*.ps1;*.bat;*.yml;*.yaml|All files|*.*", "Semua catatan|*.txt;*.rtf;*.md;*.log;*.csv;*.json;*.xml;*.ini|Kode|*.cs;*.js;*.ts;*.py;*.java;*.c;*.cpp;*.h;*.go;*.rs;*.php;*.html;*.css;*.sql;*.sh;*.ps1;*.bat;*.yml;*.yaml|Semua file|*.*" },
+        { "&Language", "&Bahasa (Language)" },
+    };
+}

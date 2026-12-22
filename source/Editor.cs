@@ -222,7 +222,7 @@ public partial class Editor : RichTextBox
 
     public void InsertTable(int rows, int cols)
     {
-        if (InTable) { Say("The cursor is already inside a table."); return; }
+        if (InTable) { Say(Lang.T("The cursor is already inside a table.")); return; }
         var cells = new List<string[]>();
         string sel = SelectedText;
         if (sel.IndexOf('\t') >= 0) // tab-separated text becomes the table
@@ -249,11 +249,11 @@ public partial class Editor : RichTextBox
     public const int MaxColumns = 60, MaxInsertRows = 500;
     public void EditTable(TableOp op, int count = 1)
     {
-        Spot s = FindTable(); if (s == null) { Say("Put the cursor inside a table first."); return; }
+        Spot s = FindTable(); if (s == null) { Say(Lang.T("Put the cursor inside a table first.")); return; }
         bool filtered = HiddenRows > 0, left = op == TableOp.AddColumnLeft; if (left) op = TableOp.AddColumn;
         Select(s.Start, s.End - s.Start);
         SafeRtf r = SafeRtf.Parse(SelectedRtf); var rows = r.Rows;
-        if (s.Row >= rows.Count) { Select(s.Start, 0); Say("This table cannot be edited."); return; }
+        if (s.Row >= rows.Count) { Select(s.Start, 0); Say(Lang.T("This table cannot be edited.")); return; }
         int row = s.Row, col = Math.Min(s.Col, rows[row].Cells.Count - 1);
         if (op == TableOp.AddRow || op == TableOp.AddRowAbove)
         {
@@ -273,7 +273,7 @@ public partial class Editor : RichTextBox
             {
                 if (op == TableOp.AddColumn)
                 {
-                    if (x.Cells.Count + count > MaxColumns) { Select(s.Start, 0); Say("60 columns at most."); return; }
+                    if (x.Cells.Count + count > MaxColumns) { Select(s.Start, 0); Say(Lang.T("60 columns at most.")); return; }
                     int i = Math.Min(col, x.Cells.Count - 1), w = i < x.Edges.Count ? x.Edges[i] - (i > 0 ? x.Edges[i - 1] : 0) : 1800;
                     for (int k = 0; k < count; k++)
                     {
@@ -298,18 +298,18 @@ public partial class Editor : RichTextBox
         var b = new System.Text.StringBuilder(); foreach (var x in rows) b.Append(x.ToRtf());
         SelectedRtf = Wrap(new SafeRtf { Body = b.ToString() });
         GoTo(s.Start, row, col);
-        if (filtered) { CountHidden(); Say("Filter removed, all rows are shown."); }
+        if (filtered) { CountHidden(); Say(Lang.T("Filter removed, all rows are shown.")); }
     }
 
     // Writes the sum of the cells above into the current cell.
     public void SumColumn()
     {
-        Spot s = FindTable(); if (s == null) { Say("Put the cursor in a table cell first."); return; }
+        Spot s = FindTable(); if (s == null) { Say(Lang.T("Put the cursor in a table cell first.")); return; }
         string[] rows = s.Text.Substring(s.Start, s.End - s.Start).Split(new[] { "\uFFFB\r" }, StringSplitOptions.RemoveEmptyEntries);
         var sb = new System.Text.StringBuilder();
         for (int i = 0; i < s.Row; i++) { string[] c = rows[i].Substring(2).Split('\a'); if (s.Col < c.Length) sb.Append(c[s.Col]).Append('\n'); }
         string sum, avg; int n;
-        if (!Calc.Stats(sb.ToString(), out sum, out avg, out n)) { Say("There are no numbers above this cell."); return; }
+        if (!Calc.Stats(sb.ToString(), out sum, out avg, out n)) { Say(Lang.T("There are no numbers above this cell.")); return; }
         int a = SelectionStart; while (a > 0 && s.Text[a - 1] != '\a' && !(s.Text[a - 1] == '\r' && s.Text[a - 2] == '\uFFF9')) a--;
         Select(a, s.Text.IndexOf('\a', a) - a); SelectedText = sum;
     }
@@ -318,7 +318,7 @@ public partial class Editor : RichTextBox
     public void SafePaste()
     {
         try { PasteData(Clipboard.GetDataObject()); }
-        catch (Exception e) { Say("Paste failed: " + e.Message); }
+        catch (Exception e) { Say(Lang.T("Paste failed: ") + e.Message); }
     }
 
     public void PasteData(IDataObject d)
@@ -349,9 +349,9 @@ public partial class Editor : RichTextBox
     public void InsertImageFile(string f)
     {
         string x = Path.GetExtension(f).ToLowerInvariant();
-        if (Array.IndexOf(new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }, x) < 0) { Say("Skipped, not an image: " + Path.GetFileName(f)); return; }
+        if (Array.IndexOf(new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }, x) < 0) { Say(Lang.T("Skipped, not an image: ") + Path.GetFileName(f)); return; }
         byte[] b = File.ReadAllBytes(f);
-        if (Antivirus.Scan(b, f) == ScanResult.Malware) { Say("BLOCKED by antivirus: " + Path.GetFileName(f)); return; }
+        if (Antivirus.Scan(b, f) == ScanResult.Malware) { Say(Lang.T("BLOCKED by antivirus: ") + Path.GetFileName(f)); return; }
         using (var ms = new MemoryStream(b)) using (var im = Image.FromStream(ms)) InsertImage(im);
     }
 
