@@ -105,7 +105,7 @@ public class Workspace
             Directory.CreateDirectory(Path.GetDirectoryName(cfg));
             File.WriteAllLines(cfg, new[] { Theme.Name, Wrap ? "1" : "0", EdFont.Name, EdFont.SizeInPoints.ToString(CultureInfo.InvariantCulture), AutoCalc ? "1" : "0" });
         }
-        catch (Exception e) { Notify("Setting tidak tersimpan: " + e.Message); }
+        catch (Exception e) { Notify("Settings could not be saved: " + e.Message); }
     }
 
     // Portable version only.
@@ -115,9 +115,9 @@ public class Workspace
         {
             if (!Vault.Change(owner)) return;
             foreach (Doc d in Docs) d.NeedsBackup = true; // in case nothing was encrypted before
-            Memory.Save(); if (BackupNow()) Notify("Password portable sudah diganti.");
+            Memory.Save(); if (BackupNow()) Notify("The portable password has been changed.");
         }
-        catch (Exception e) { Notify("Password gagal diganti: " + e.Message); }
+        catch (Exception e) { Notify("Could not change the password: " + e.Message); }
     }
 
     // ---- windows ----
@@ -193,7 +193,7 @@ public class Workspace
         backup.Stop(); dirtySince.Reset();
         var sw = Stopwatch.StartNew();
         try { SaveSession(); }
-        catch (Exception e) { LastError = "Cadangan sesi gagal: " + e.Message; Notify(LastError); dirtySince.Start(); backup.Interval = 10000; backup.Start(); return false; }
+        catch (Exception e) { LastError = "Session backup failed: " + e.Message; Notify(LastError); dirtySince.Start(); backup.Interval = 10000; backup.Start(); return false; }
         // Large notes are backed up less often so typing stays smooth.
         backup.Interval = (int)Math.Max(1500, Math.Min(60000, sw.ElapsedMilliseconds * 20));
         foreach (var w in Windows) w.UpdateTitle();
@@ -217,7 +217,7 @@ public class Workspace
     {
         // Index first: a crash in between must never leave it pointing at a deleted backup.
         try { WriteIndex(); File.Delete(BackupPath(d)); }
-        catch (Exception e) { Notify("Sesi gagal diperbarui: " + e.Message); }
+        catch (Exception e) { Notify("Could not update the session: " + e.Message); }
     }
 
     static string N(long v) { return v.ToString(CultureInfo.InvariantCulture); }
@@ -267,7 +267,7 @@ public class Workspace
                         if (v[0] != "D" || v.Length != 11 || !Guid.TryParseExact(v[2], "N", out g)) { ok = false; break; }
                         if (w == null) w = NewWindow();
                         try { Doc d = RestoreTab(dir, w, v, ref note); if (d != null && v[3] == "1") active = d; }
-                        catch (Exception e) { note = "Satu tab gagal dipulihkan: " + e.Message + " (cadangan tetap ada di " + dir + ")"; }
+                        catch (Exception e) { note = "One tab could not be restored: " + e.Message + " (its backup is still in " + dir + ")"; }
                     }
                 }
                 catch (IOException) { }
@@ -283,13 +283,13 @@ public class Workspace
                             string raw = ReadBackup(f, out plain);
                             if (w == null) w = NewWindow();
                             Doc d = w.AddDoc(); d.Id = id; MainForm.LoadInto(d, SafeRtf.Parse(raw)); d.UpdateAutoTitle(); d.Ed.Modified = true; d.NeedsBackup = true;
-                            note = "Daftar tab rusak; isi dipulihkan dari cadangan.";
+                            note = "The tab list was damaged; contents were restored from backups.";
                         }
-                        catch (Exception e) { note = "Cadangan tidak terbaca: " + e.Message; }
+                        catch (Exception e) { note = "A backup could not be read: " + e.Message; }
                     }
             }
         }
-        catch (Exception e) { note = "Sesi gagal dipulihkan: " + e.Message; }
+        catch (Exception e) { note = "The session could not be restored: " + e.Message; }
     }
 
     public void Start()
@@ -310,7 +310,7 @@ public class Workspace
         Restoring = false;
         if (moved.Count > 0 && BackupNow()) // only remove the old copies once the new ones are written
             try { File.Delete(Path.Combine(oldDir, "tabs.txt")); foreach (string id in moved) File.Delete(Path.Combine(oldDir, id + ".rtf")); }
-            catch (Exception e) { note = "Sesi lama tidak bisa dihapus: " + e.Message; }
+            catch (Exception e) { note = "The old session could not be deleted: " + e.Message; }
         foreach (Doc d in Docs) if (d.NeedsBackup) { Touch(); break; }
         if (note != null) Notify(note);
     }
@@ -331,7 +331,7 @@ public class Workspace
         {
             // Unsaved work, or the file is currently unreachable (e.g. Google Drive not mounted yet).
             SafeRtf r = File.Exists(bak) ? SafeRtf.Parse(ReadBackup(bak, out plain)) : null;
-            if (r == null && (modified || file != null)) { note = "Tidak bisa dipulihkan: " + (file ?? "Untitled"); return null; }
+            if (r == null && (modified || file != null)) { note = "Could not be restored: " + (file ?? "Untitled"); return null; }
             d = w.AddDoc(); MainForm.LoadInto(d, r ?? new SafeRtf());
             d.FilePath = file; d.Stamp = long.Parse(v[5], CultureInfo.InvariantCulture); d.Eol = v[8] == "1" ? "\n" : "\r\n";
             int cp = int.Parse(v[6], CultureInfo.InvariantCulture);
@@ -339,7 +339,7 @@ public class Workspace
             d.UpdateAutoTitle();
             d.Ed.Modified = modified || file != null;
             d.NeedsBackup = plain; // rewrite old unencrypted backups
-            if (file != null && !File.Exists(file)) note = "File asli tidak ditemukan, isi diambil dari cadangan: " + file;
+            if (file != null && !File.Exists(file)) note = "Original file not found, contents taken from the backup: " + file;
         }
         d.Id = v[2]; d.Ed.LangMode = v[1];
         int sel; if (int.TryParse(v[9], out sel) && sel >= 0 && sel <= d.Ed.TextLength) { d.Ed.Select(sel, 0); d.Ed.ScrollToCaret(); }
@@ -393,7 +393,7 @@ static class Program
             Application.SetCompatibleTextRenderingDefault(false);
             if (portable)
                 try { Directory.CreateDirectory(data); if (!Vault.Start(data)) return; }
-                catch (Exception e) { MessageBox.Show("LightNote Portable tidak bisa memakai folder ini:\n" + data + "\n\n" + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
+                catch (Exception e) { MessageBox.Show("LightNote Portable cannot use this folder:\n" + data + "\n\n" + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); return; }
             var ws = new Workspace(data); var ctx = new ApplicationContext();
             ws.AllClosed += ctx.ExitThread;
             ws.Start(); ws.TakeRequests(inbox);

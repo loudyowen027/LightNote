@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("LightNote Setup")]
 [assembly: AssemblyProduct("LightNote")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 // Per-user installer and uninstaller in one file. Needs no administrator rights.
 // Switches: /uninstall /silent /deletedata, and "/root <folder>" to redirect everything for testing.
@@ -86,11 +86,11 @@ static class Setup
         string cmd = "\"" + App + "\" \"%1\"";
         Reg(classes + @"\Applications\LightNote.exe\shell\open\command", "", cmd); // makes it selectable under "Open with"
         foreach (string x in new[] { ".txt", ".rtf", ".md", ".log" }) Reg(classes + @"\Applications\LightNote.exe\SupportedTypes", x, "");
-        if (context) { Reg(classes + @"\*\shell\LightNote", "", "Buka dengan LightNote"); Reg(classes + @"\*\shell\LightNote", "Icon", App); Reg(classes + @"\*\shell\LightNote\command", "", cmd); }
+        if (context) { Reg(classes + @"\*\shell\LightNote", "", "Open with LightNote"); Reg(classes + @"\*\shell\LightNote", "Icon", App); Reg(classes + @"\*\shell\LightNote\command", "", cmd); }
         else Registry.CurrentUser.DeleteSubKeyTree(classes + @"\*\shell\LightNote", false);
 
         string un = "\"" + Un + "\" /uninstall" + (root == null ? "" : " /root \"" + root + "\"");
-        Reg(unins, "DisplayName", "LightNote"); Reg(unins, "DisplayVersion", "1.0.0"); Reg(unins, "DisplayIcon", App); Reg(unins, "InstallLocation", dir);
+        Reg(unins, "DisplayName", "LightNote"); Reg(unins, "DisplayVersion", "1.1.0"); Reg(unins, "DisplayIcon", App); Reg(unins, "InstallLocation", dir);
         Reg(unins, "UninstallString", un); Reg(unins, "QuietUninstallString", un + " /silent"); Reg(unins, "NoModify", 1); Reg(unins, "NoRepair", 1);
         Reg(unins, "EstimatedSize", (int)((new FileInfo(App).Length + new FileInfo(Un).Length) / 1024));
         SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
@@ -115,7 +115,7 @@ static class Setup
         while (Running())
         {
             if (silent) return false;
-            if (MessageBox.Show("LightNote masih terbuka. Tutup dulu LightNote, lalu klik Retry.\n\nTab yang belum disimpan akan muncul lagi setelah dibuka kembali.", "LightNote", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) return false;
+            if (MessageBox.Show("LightNote is still running. Close it, then click Retry.\n\nUnsaved tabs will come back the next time you open it.", "LightNote", MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry) return false;
         }
         return true;
     }
@@ -125,12 +125,12 @@ static class Setup
         var f = new Form { Text = un ? "Uninstall LightNote" : "Install LightNote", AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi, Font = new Font("Segoe UI", 9f), ClientSize = new Size(420, 226), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, StartPosition = FormStartPosition.CenterScreen, BackColor = Color.White };
         try { f.Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
         if (f.Icon != null) f.Controls.Add(new PictureBox { Image = f.Icon.ToBitmap(), SizeMode = PictureBoxSizeMode.Zoom, Left = 18, Top = 16, Width = 40, Height = 40 });
-        f.Controls.Add(new Label { Text = un ? "Hapus LightNote dari komputer ini?" : "LightNote", Font = new Font("Segoe UI Semibold", 13f), Left = 70, Top = 12, AutoSize = true });
-        f.Controls.Add(new Label { Text = un ? "File catatan yang kamu simpan sendiri tidak akan dihapus." : "Dipasang untuk akun Windows ini saja, tanpa hak admin.", Left = 72, Top = 40, AutoSize = true, ForeColor = Color.DimGray });
+        f.Controls.Add(new Label { Text = un ? "Remove LightNote from this PC?" : "LightNote", Font = new Font("Segoe UI Semibold", 13f), Left = 70, Top = 12, AutoSize = true });
+        f.Controls.Add(new Label { Text = un ? "Notes you saved as files will not be deleted." : "Installs for this Windows account only. No admin rights needed.", Left = 72, Top = 40, AutoSize = true, ForeColor = Color.DimGray });
         Func<string, int, bool, CheckBox> box = delegate(string t, int y, bool on) { var c = new CheckBox { Text = t, Left = 22, Top = y, Width = 385, Checked = on }; f.Controls.Add(c); return c; };
-        CheckBox a = un ? box("Hapus juga Memory, setting, dan tab yang belum disimpan", 82, false) : box("Buat shortcut di Desktop", 78, true);
-        CheckBox b = un ? null : box("Tambahkan \"Buka dengan LightNote\" di klik kanan file", 104, true), run = un ? null : box("Buka LightNote setelah selesai", 130, true);
-        var ok = new Button { Text = un ? "Uninstall" : "Install", Left = 222, Top = 182, Width = 90, Height = 28 }; var no = new Button { Text = "Batal", Left = 320, Top = 182, Width = 84, Height = 28, DialogResult = DialogResult.Cancel };
+        CheckBox a = un ? box("Also delete Memory, settings and unsaved tabs", 82, false) : box("Create a desktop shortcut", 78, true);
+        CheckBox b = un ? null : box("Add \"Open with LightNote\" to the file right-click menu", 104, true), run = un ? null : box("Open LightNote when finished", 130, true);
+        var ok = new Button { Text = un ? "Uninstall" : "Install", Left = 222, Top = 182, Width = 90, Height = 28 }; var no = new Button { Text = "Cancel", Left = 320, Top = 182, Width = 84, Height = 28, DialogResult = DialogResult.Cancel };
         f.Controls.Add(ok); f.Controls.Add(no); f.AcceptButton = ok; f.CancelButton = no;
         ok.Click += delegate
         {
@@ -139,13 +139,13 @@ static class Setup
                 if (!WaitClosed()) return;
                 if (un)
                 {
-                    if (a.Checked && MessageBox.Show(f, "Memory (termasuk password) dan tab yang belum disimpan akan hilang permanen. Lanjut?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-                    Uninstall(a.Checked); MessageBox.Show(f, "LightNote sudah dihapus.", "LightNote");
+                    if (a.Checked && MessageBox.Show(f, "Memory (including passwords) and unsaved tabs will be permanently deleted. Continue?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                    Uninstall(a.Checked); MessageBox.Show(f, "LightNote has been removed.", "LightNote");
                 }
-                else { Install(a.Checked, b.Checked); if (run.Checked) Process.Start(new ProcessStartInfo(App) { WorkingDirectory = dir, UseShellExecute = false }); else MessageBox.Show(f, "LightNote sudah terpasang.", "LightNote"); }
+                else { Install(a.Checked, b.Checked); if (run.Checked) Process.Start(new ProcessStartInfo(App) { WorkingDirectory = dir, UseShellExecute = false }); else MessageBox.Show(f, "LightNote has been installed.", "LightNote"); }
                 f.DialogResult = DialogResult.OK; f.Close();
             }
-            catch (Exception e) { MessageBox.Show(f, "Gagal: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception e) { MessageBox.Show(f, "Failed: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); }
         };
         return f;
     }

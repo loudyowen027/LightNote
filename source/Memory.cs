@@ -22,15 +22,15 @@ public class MemoryStore
         {
             using (var r = new BinaryReader(new MemoryStream(Workspace.Decrypt(File.ReadAllBytes(path)))))
             {
-                if (r.ReadInt32() != 1) throw new InvalidDataException("versi tidak dikenal");
+                if (r.ReadInt32() != 1) throw new InvalidDataException("unknown version");
                 for (int n = r.ReadInt32(); n > 0; n--) Items.Add(new MemoryItem { Name = r.ReadString(), Text = r.ReadString(), Secret = r.ReadBoolean() });
             }
         }
         catch (Exception e)
         {
             // Keep the unreadable file: the next save must not destroy it.
-            string keep = path + ".rusak-" + DateTime.Now.ToString("yyyyMMddHHmmss");
-            Problem = "Memory tidak terbaca (" + e.Message + "). File lama disimpan di " + keep;
+            string keep = path + ".damaged-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+            Problem = "Memory could not be read (" + e.Message + "). The old file was kept at " + keep;
             Items.Clear(); File.Copy(path, keep, true);
         }
     }
@@ -50,21 +50,21 @@ class MemoryDialog : Form
 {
     readonly TextBox name = new TextBox { Left = 12, Top = 30, Width = 376 };
     readonly TextBox text = new TextBox { Left = 12, Top = 80, Width = 376, Height = 130, Multiline = true, AcceptsReturn = true, ScrollBars = ScrollBars.Vertical };
-    readonly CheckBox secret = new CheckBox { Left = 12, Top = 216, Width = 376, Text = "Rahasia / password (isi disembunyikan di daftar)" };
+    readonly CheckBox secret = new CheckBox { Left = 12, Top = 216, Width = 376, Text = "Secret / password (hidden in the list)" };
     public MemoryDialog(MemoryItem i)
     {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
-        Text = "Simpan ke Memory"; ClientSize = new Size(400, 284); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
-        var ok = new Button { Text = "Simpan", Left = 212, Top = 248, Width = 84, DialogResult = DialogResult.OK };
-        var no = new Button { Text = "Batal", Left = 304, Top = 248, Width = 84, DialogResult = DialogResult.Cancel };
-        Controls.AddRange(new Control[] { new Label { Text = "Nama (contoh: WiFi kantor)", Left = 12, Top = 10, AutoSize = true }, name, new Label { Text = "Isi", Left = 12, Top = 60, AutoSize = true }, text, secret, ok, no });
+        Text = "Save to Memory"; ClientSize = new Size(400, 284); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false; StartPosition = FormStartPosition.CenterParent;
+        var ok = new Button { Text = "Save", Left = 212, Top = 248, Width = 84, DialogResult = DialogResult.OK };
+        var no = new Button { Text = "Cancel", Left = 304, Top = 248, Width = 84, DialogResult = DialogResult.Cancel };
+        Controls.AddRange(new Control[] { new Label { Text = "Name (example: Office Wi-Fi)", Left = 12, Top = 10, AutoSize = true }, name, new Label { Text = "Content", Left = 12, Top = 60, AutoSize = true }, text, secret, ok, no });
         AcceptButton = ok; CancelButton = no;
         name.Text = i.Name; text.Text = i.Text.Replace("\r\n", "\n").Replace("\n", "\r\n"); secret.Checked = i.Secret;
     }
     public void Apply(MemoryItem i)
     {
         i.Text = text.Text.Replace("\r\n", "\n"); i.Secret = secret.Checked; i.Name = name.Text.Trim();
-        if (i.Name.Length == 0) { string f = i.Text.Trim().Split('\n')[0]; i.Name = i.Secret ? "Rahasia" : f.Length > 40 ? f.Substring(0, 40) : f; }
+        if (i.Name.Length == 0) { string f = i.Text.Trim().Split('\n')[0]; i.Name = i.Secret ? "Secret" : f.Length > 40 ? f.Substring(0, 40) : f; }
     }
     public bool Empty { get { return text.TextLength == 0; } }
 }
@@ -74,9 +74,9 @@ class MemoryPanel : Panel
     readonly MemoryStore store;
     readonly TextBox find = new TextBox { Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle };
     readonly ListBox list = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, DrawMode = DrawMode.OwnerDrawFixed, IntegralHeight = false };
-    readonly Button add = new Button { Dock = DockStyle.Bottom, Height = 28, FlatStyle = FlatStyle.Flat, Text = "+ Simpan baru" };
-    readonly Label head = new Label { Dock = DockStyle.Top, Height = 20, Text = "MEMORY  (ketik untuk cari)" };
-    readonly Label help = new Label { Dock = DockStyle.Bottom, Height = 34, Text = "Enter = tempel ke catatan\nCtrl+C = copy, klik kanan = menu" };
+    readonly Button add = new Button { Dock = DockStyle.Bottom, Height = 28, FlatStyle = FlatStyle.Flat, Text = "+ Add new" };
+    readonly Label head = new Label { Dock = DockStyle.Top, Height = 20, Text = "MEMORY  (type to search)" };
+    readonly Label help = new Label { Dock = DockStyle.Bottom, Height = 34, Text = "Enter = insert into note\nCtrl+C = copy, right-click = menu" };
     Theme theme = Theme.All[1];
     public event Action<MemoryItem> Insert, CopyItem; public event Action Leave2;
 
@@ -92,10 +92,10 @@ class MemoryPanel : Panel
         list.MouseDown += delegate(object o, MouseEventArgs e) { int i = list.IndexFromPoint(e.Location); if (i >= 0) list.SelectedIndex = i; };
         add.Click += delegate { AddNew(""); };
         var m = new ContextMenuStrip();
-        m.Items.Add("Tempel ke catatan", null, delegate { Use(Insert); });
+        m.Items.Add("Insert into note", null, delegate { Use(Insert); });
         m.Items.Add("Copy", null, delegate { Use(CopyItem); });
         m.Items.Add("Edit...", null, delegate { Edit(Sel); });
-        m.Items.Add("Hapus", null, delegate { Remove(); });
+        m.Items.Add("Delete", null, delegate { Remove(); });
         m.Opening += delegate(object o, System.ComponentModel.CancelEventArgs e) { if (Sel == null) e.Cancel = true; };
         list.ContextMenuStrip = m;
         store.Changed += Fill; Fill();
@@ -130,7 +130,7 @@ class MemoryPanel : Panel
         if (h) { e.Handled = true; e.SuppressKeyPress = true; }
     }
 
-    void Try(Action a) { try { a(); } catch (Exception e) { MessageBox.Show(FindForm(), "Memory gagal disimpan: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); } }
+    void Try(Action a) { try { a(); } catch (Exception e) { MessageBox.Show(FindForm(), "Memory could not be saved: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); } }
     public void AddNew(string text)
     {
         var i = new MemoryItem { Text = text };
@@ -145,7 +145,7 @@ class MemoryPanel : Panel
     void Remove()
     {
         MemoryItem i = Sel; if (i == null) return;
-        if (MessageBox.Show(FindForm(), "Hapus \"" + i.Name + "\" dari Memory?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        if (MessageBox.Show(FindForm(), "Delete \"" + i.Name + "\" from Memory?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         store.Items.Remove(i); Try(store.Save);
     }
 

@@ -34,7 +34,7 @@ public class MainForm : Form
     readonly List<ToolStripMenuItem> themeItems = new List<ToolStripMenuItem>();
     readonly MemoryPanel memory;
     ToolStripMenuItem wrapItem, calcItem, langMenu; Ghost ghost;
-    const string Filter = "Semua catatan|*.txt;*.rtf;*.md;*.log;*.csv;*.json;*.xml;*.ini|Kode|*.cs;*.js;*.ts;*.py;*.java;*.c;*.cpp;*.h;*.go;*.rs;*.php;*.html;*.css;*.sql;*.sh;*.ps1;*.bat;*.yml;*.yaml|Semua file|*.*";
+    const string Filter = "Notes|*.txt;*.rtf;*.md;*.log;*.csv;*.json;*.xml;*.ini|Code|*.cs;*.js;*.ts;*.py;*.java;*.c;*.cpp;*.h;*.go;*.rs;*.php;*.html;*.css;*.sql;*.sh;*.ps1;*.bat;*.yml;*.yaml|All files|*.*";
     const long MaxFile = 100L * 1024 * 1024;
 
     static readonly Icon AppIcon = LoadIcon();
@@ -56,7 +56,7 @@ public class MainForm : Form
         Item(file, "&Save", Keys.Control | Keys.S, delegate { Save(false); });
         Item(file, "Save &As...", Keys.Control | Keys.Shift | Keys.S, delegate { Save(true); });
         Item(file, "&Close Tab", Keys.Control | Keys.W, delegate { CloseTab(docs.IndexOf(cur), false); });
-        Item(file, "Pindah Tab ke &Window Baru", Keys.Control | Keys.Shift | Keys.N, delegate { if (docs.Count > 1) ws.MoveToNewWindow(cur, null); else Say("Tab ini sudah sendirian di window ini."); });
+        Item(file, "Move Tab to New &Window", Keys.Control | Keys.Shift | Keys.N, delegate { if (docs.Count > 1) ws.MoveToNewWindow(cur, null); else Say("This is already the only tab in this window."); });
         file.DropDownItems.Add(new ToolStripSeparator());
         Item(file, "E&xit", Keys.None, delegate { ws.Exit(); });
 
@@ -66,7 +66,7 @@ public class MainForm : Form
         edit.DropDownItems.Add(new ToolStripSeparator());
         Hint(edit, "Cu&t", "Ctrl+X", delegate { Ed.Cut(); });
         Hint(edit, "&Copy", "Ctrl+C", delegate { Ed.Copy(); });
-        Hint(edit, "&Paste (teks / gambar)", "Ctrl+V", delegate { Ed.SafePaste(); });
+        Hint(edit, "&Paste (text / image)", "Ctrl+V", delegate { Ed.SafePaste(); });
         Hint(edit, "Select &All", "Ctrl+A", delegate { Ed.SelectAll(); });
         edit.DropDownItems.Add(new ToolStripSeparator());
         Item(edit, "Insert &Image...", Keys.Control | Keys.Shift | Keys.I, delegate { ImageDialog(); });
@@ -81,46 +81,46 @@ public class MainForm : Form
         }
         view.DropDownItems.Add(new ToolStripSeparator());
         wrapItem = Item(view, "&Word Wrap", Keys.Alt | Keys.Z, delegate { ws.Wrap = !ws.Wrap; ws.SettingsChanged(); });
-        langMenu = new ToolStripMenuItem("Warna &kode"); view.DropDownItems.Add(langMenu);
-        LangItem("Otomatis", ""); LangItem("Mati", "off"); langMenu.DropDownItems.Add(new ToolStripSeparator());
+        langMenu = new ToolStripMenuItem("&Code colours"); view.DropDownItems.Add(langMenu);
+        LangItem("Automatic", ""); LangItem("Off", "off"); langMenu.DropDownItems.Add(new ToolStripSeparator());
         foreach (var l in Syntax.All) LangItem(l.Name, l.Name);
         langMenu.DropDownOpening += delegate { foreach (ToolStripItem i in langMenu.DropDownItems) { var m = i as ToolStripMenuItem; if (m != null) m.Checked = (string)m.Tag == Ed.LangMode; } };
         Item(view, "&Font...", Keys.None, delegate { FontDialog(); });
         view.DropDownItems.Add(new ToolStripSeparator());
-        Hint(view, "Tab &berikutnya", "Ctrl+Tab", delegate { Step(1); });
-        Hint(view, "Tab &sebelumnya", "Ctrl+Shift+Tab", delegate { Step(-1); });
+        Hint(view, "&Next tab", "Ctrl+Tab", delegate { Step(1); });
+        Hint(view, "&Previous tab", "Ctrl+Shift+Tab", delegate { Step(-1); });
 
-        var table = AddMenu("&Tabel");
-        Item(table, "&Buat tabel / kolom...", Keys.Control | Keys.Alt | Keys.T, delegate { TableDialog(); });
+        var table = AddMenu("&Table");
+        Item(table, "&Insert table...", Keys.Control | Keys.Alt | Keys.T, delegate { TableDialog(); });
         table.DropDownItems.Add(new ToolStripSeparator());
-        Item(table, "Tambah b&aris di bawah", Keys.Control | Keys.Alt | Keys.Down, delegate { Ed.EditTable(Editor.TableOp.AddRow); });
-        Item(table, "Tambah &kolom di kanan", Keys.Control | Keys.Alt | Keys.Right, delegate { Ed.EditTable(Editor.TableOp.AddColumn); });
-        Item(table, "Hapus baris ini", Keys.None, delegate { Ed.EditTable(Editor.TableOp.DeleteRow); });
-        Item(table, "Hapus kolom ini", Keys.None, delegate { Ed.EditTable(Editor.TableOp.DeleteColumn); });
-        Item(table, "Hapus tabel", Keys.None, delegate { Ed.EditTable(Editor.TableOp.DeleteTable); });
+        Item(table, "Add &row below", Keys.Control | Keys.Alt | Keys.Down, delegate { Ed.EditTable(Editor.TableOp.AddRow); });
+        Item(table, "Add &column to the right", Keys.Control | Keys.Alt | Keys.Right, delegate { Ed.EditTable(Editor.TableOp.AddColumn); });
+        Item(table, "Delete this row", Keys.None, delegate { Ed.EditTable(Editor.TableOp.DeleteRow); });
+        Item(table, "Delete this column", Keys.None, delegate { Ed.EditTable(Editor.TableOp.DeleteColumn); });
+        Item(table, "Delete table", Keys.None, delegate { Ed.EditTable(Editor.TableOp.DeleteTable); });
         table.DropDownItems.Add(new ToolStripSeparator());
-        Item(table, "Urutkan A \u2192 Z", Keys.None, delegate { Ed.SortHere(false); });
-        Item(table, "Urutkan Z \u2192 A", Keys.None, delegate { Ed.SortHere(true); });
-        Item(table, "&Filter kolom ini...", Keys.Control | Keys.Shift | Keys.L, delegate { Ed.FilterHere(); });
-        Item(table, "Tampilkan semua baris", Keys.None, delegate { Ed.ShowAllRows(); });
+        Item(table, "Sort A \u2192 Z", Keys.None, delegate { Ed.SortHere(false); });
+        Item(table, "Sort Z \u2192 A", Keys.None, delegate { Ed.SortHere(true); });
+        Item(table, "&Filter this column...", Keys.Control | Keys.Shift | Keys.L, delegate { Ed.FilterHere(); });
+        Item(table, "Show all rows", Keys.None, delegate { Ed.ShowAllRows(); });
         table.DropDownItems.Add(new ToolStripSeparator());
-        Item(table, "&Jumlahkan angka di atas", Keys.Control | Keys.Alt | Keys.S, delegate { Ed.SumColumn(); });
-        calcItem = Item(table, "Hitung &otomatis saat ketik =", Keys.None, delegate { ws.AutoCalc = !ws.AutoCalc; ws.SettingsChanged(); });
+        Item(table, "&Sum the numbers above", Keys.Control | Keys.Alt | Keys.S, delegate { Ed.SumColumn(); });
+        calcItem = Item(table, "Calculate &automatically when typing =", Keys.None, delegate { ws.AutoCalc = !ws.AutoCalc; ws.SettingsChanged(); });
 
         var mem = AddMenu("&Memory");
-        Item(mem, "&Buka / tutup Memory", Keys.Control | Keys.M, delegate { ToggleMemory(); });
-        Item(mem, "&Simpan teks terpilih...", Keys.Control | Keys.Shift | Keys.M, delegate { memory.AddNew(Ed.SelectedText); });
-        if (Vault.Portable) Item(mem, "Ganti &password portable...", Keys.None, delegate { ws.ChangePassword(this); });
+        Item(mem, "&Open / close Memory", Keys.Control | Keys.M, delegate { ToggleMemory(); });
+        Item(mem, "&Save selected text...", Keys.Control | Keys.Shift | Keys.M, delegate { memory.AddNew(Ed.SelectedText); });
+        if (Vault.Portable) Item(mem, "Change portable &password...", Keys.None, delegate { ws.ChangePassword(this); });
         memory.Insert += delegate(MemoryItem i) { Ed.SelectedText = i.Text; Ed.Focus(); };
         memory.CopyItem += delegate(MemoryItem i)
         {
-            try { ws.CopyMemory(i); Say(i.Secret ? "\"" + i.Name + "\" di-copy. Clipboard dikosongkan 30 detik lagi." : "\"" + i.Name + "\" di-copy."); }
-            catch (Exception e) { Say("Copy gagal: " + e.Message); }
+            try { ws.CopyMemory(i); Say(i.Secret ? "\"" + i.Name + "\" copied. The clipboard will be cleared in 30 seconds." : "\"" + i.Name + "\" copied."); }
+            catch (Exception e) { Say("Copy failed: " + e.Message); }
         };
         memory.Leave2 += delegate { Ed.Focus(); };
 
         findBar.Controls.Add(findBox);
-        findBar.Controls.Add(new Label { Text = "Enter = cari berikutnya, Esc = tutup", Left = 300, Top = 8, AutoSize = true });
+        findBar.Controls.Add(new Label { Text = "Enter = find next, Esc = close", Left = 300, Top = 8, AutoSize = true });
         findBox.KeyDown += delegate(object s, KeyEventArgs e)
         {
             if (e.KeyCode == Keys.Enter) { FindNext(); e.SuppressKeyPress = true; }
@@ -138,7 +138,7 @@ public class MainForm : Form
         {
             if (ghost == null) ghost = new Ghost();
             MainForm t = ws.WindowAt(p);
-            ghost.Follow(p, docs[i].Title + (t != null && t != this ? "  \u2192 jadi tab di sini" : docs.Count > 1 ? "  \u2192 window baru" : "  \u2192 pindah window"), ws.Theme);
+            ghost.Follow(p, docs[i].Title + (t != null && t != this ? "  \u2192 add as a tab here" : docs.Count > 1 ? "  \u2192 new window" : "  \u2192 move window"), ws.Theme);
         };
         tabs.TearEnd += delegate { if (ghost != null) { ghost.Dispose(); ghost = null; } };
         // Posted: dropping the last tab closes this window, which must not happen inside its own mouse event.
@@ -237,7 +237,7 @@ public class MainForm : Form
             ShowDoc(d);
             if (d.FilePath != null || d.Ed.TextLength > 0)
             {
-                var r = MessageBox.Show(this, "Simpan perubahan di \"" + d.Title + "\" sebelum tab ditutup?", "LightNote", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                var r = MessageBox.Show(this, "Save changes to \"" + d.Title + "\" before closing the tab?", "LightNote", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
                 if (r == DialogResult.Cancel || (r == DialogResult.Yes && !Save(false))) return false;
             }
         }
@@ -265,12 +265,12 @@ public class MainForm : Form
                 d.Ed.Visible = false; to.Adopt(d, to.docs.Count); n++;
             }
             to.EnsureCurrent();
-            if (n > 0) to.Say(n + " tab dari window yang ditutup dipindah ke sini.");
+            if (n > 0) to.Say(n + " tab(s) from the closed window moved here.");
             return;
         }
         if (ws.BackupNow()) return; // everything is stored, no need to ask
         bool unsaved = false; foreach (Doc d in ws.Docs) if (d.Ed.Modified) unsaved = true;
-        if (unsaved && MessageBox.Show(this, ws.LastError + "\n\nPerubahan yang belum disimpan akan HILANG. Tetap tutup?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        if (unsaved && MessageBox.Show(this, ws.LastError + "\n\nUnsaved changes will be LOST. Close anyway?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             e.Cancel = true;
     }
 
@@ -283,11 +283,11 @@ public class MainForm : Form
     void TableDialog()
     {
         if (Ed.SelectedText.IndexOf('\t') >= 0) { Ed.InsertTable(0, 0); return; }
-        using (var f = new Form { Text = "Buat tabel", AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi, Font = Font, ClientSize = new Size(230, 112), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent })
+        using (var f = new Form { Text = "Insert table", AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi, Font = Font, ClientSize = new Size(230, 112), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent })
         {
             var c = new NumericUpDown { Left = 130, Top = 10, Width = 80, Minimum = 1, Maximum = 30, Value = 3 }; var r = new NumericUpDown { Left = 130, Top = 40, Width = 80, Minimum = 1, Maximum = 200, Value = 4 };
-            var ok = new Button { Text = "Buat", Left = 130, Top = 74, Width = 80, DialogResult = DialogResult.OK };
-            f.Controls.AddRange(new Control[] { new Label { Text = "Jumlah kolom", Left = 14, Top = 13, AutoSize = true }, c, new Label { Text = "Jumlah baris", Left = 14, Top = 43, AutoSize = true }, r, ok });
+            var ok = new Button { Text = "Insert", Left = 130, Top = 74, Width = 80, DialogResult = DialogResult.OK };
+            f.Controls.AddRange(new Control[] { new Label { Text = "Number of columns", Left = 14, Top = 13, AutoSize = true }, c, new Label { Text = "Number of rows", Left = 14, Top = 43, AutoSize = true }, r, ok });
             f.AcceptButton = ok;
             if (f.ShowDialog(this) == DialogResult.OK) { Ed.InsertTable((int)r.Value, (int)c.Value); Ed.Focus(); }
         }
@@ -319,7 +319,7 @@ public class MainForm : Form
     {
         using (var d = new FontDialog { Font = ws.EdFont, ShowEffects = false })
             try { if (d.ShowDialog(this) == DialogResult.OK) { ws.EdFont = d.Font; ws.SettingsChanged(); } }
-            catch (ArgumentException) { status.Text = "Font itu tidak didukung (hanya TrueType)."; }
+            catch (ArgumentException) { status.Text = "That font is not supported (TrueType only)."; }
     }
 
     public void UpdateTitle()
@@ -330,12 +330,12 @@ public class MainForm : Form
     void ShowPosition()
     {
         int p = Ed.SelectionStart, line = Ed.GetLineFromCharIndex(p);
-        status.Text = "Baris " + (line + 1) + ", Kolom " + (p - Ed.GetFirstCharIndexOfCurrentLine() + 1) + "    " + Ed.TextLength + " karakter" + (Ed.HiddenRows > 0 ? "    |    FILTER AKTIF: " + Ed.HiddenRows + " baris disembunyikan" : "");
+        status.Text = "Line " + (line + 1) + ", Column " + (p - Ed.GetFirstCharIndexOfCurrentLine() + 1) + "    " + Ed.TextLength + " characters" + (Ed.HiddenRows > 0 ? "    |    FILTER ON: " + Ed.HiddenRows + " rows hidden" : "");
         string sum, avg, res; int n;
         if (Ed.SelectionLength < 2 || Ed.SelectionLength > 20000) return;
         string sel = Ed.SelectedText;
-        if (Calc.Eval(sel.Trim(), out res)) status.Text += "    |    Hasil: " + res;
-        else if (Calc.Stats(sel, out sum, out avg, out n) && n > 1) status.Text += "    |    Jumlah: " + sum + "    Rata-rata: " + avg + "    Banyak: " + n;
+        if (Calc.Eval(sel.Trim(), out res)) status.Text += "    |    Result: " + res;
+        else if (Calc.Stats(sel, out sum, out avg, out n) && n > 1) status.Text += "    |    Sum: " + sum + "    Average: " + avg + "    Count: " + n;
     }
 
     // ---- find ----
@@ -343,7 +343,7 @@ public class MainForm : Form
     void FindNext()
     {
         string q = findBox.Text; if (q.Length == 0) { ShowFind(); return; }
-        if (!Ed.FindNext(q)) status.Text = "Tidak ketemu: " + q;
+        if (!Ed.FindNext(q)) status.Text = "Not found: " + q;
     }
 
     // ---- files ----
@@ -354,9 +354,9 @@ public class MainForm : Form
     }
     void ImageDialog()
     {
-        using (var d = new OpenFileDialog { Filter = "Gambar|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
+        using (var d = new OpenFileDialog { Filter = "Images|*.png;*.jpg;*.jpeg;*.bmp;*.gif" })
             if (d.ShowDialog(this) == DialogResult.OK)
-                try { Ed.InsertImageFile(d.FileName); } catch (Exception e) { status.Text = "Gambar gagal dibuka: " + e.Message; }
+                try { Ed.InsertImageFile(d.FileName); } catch (Exception e) { status.Text = "Could not open the image: " + e.Message; }
     }
 
     public void OpenFile(string f)
@@ -369,7 +369,7 @@ public class MainForm : Form
     public bool TryOpen(string f, out string msg)
     {
         msg = null; bool malware;
-        try { f = Path.GetFullPath(f); } catch (Exception e) { msg = "Gagal membuka file: " + e.Message; return false; }
+        try { f = Path.GetFullPath(f); } catch (Exception e) { msg = "Could not open the file: " + e.Message; return false; }
         foreach (Doc x in ws.Docs)
             if (string.Equals(x.FilePath, f, StringComparison.OrdinalIgnoreCase)) { x.Owner.ShowDoc(x); if (x.Owner != this) x.Owner.Activate(); return true; }
         Doc blank = cur != null && cur.FilePath == null && !Ed.Modified && Ed.TextLength == 0 ? cur : null;
@@ -388,11 +388,11 @@ public class MainForm : Form
         msg = null; malware = false;
         try
         {
-            if (new FileInfo(f).Length > MaxFile) { msg = "File lebih dari 100 MB, tidak dibuka."; return null; }
+            if (new FileInfo(f).Length > MaxFile) { msg = "The file is larger than 100 MB and was not opened."; return null; }
             long stamp = File.GetLastWriteTimeUtc(f).Ticks;
             byte[] b = File.ReadAllBytes(f);
             ScanResult scan = Antivirus.Scan(b, f);
-            if (scan == ScanResult.Malware) { malware = true; msg = "DIBLOKIR: antivirus mendeteksi ancaman di file ini.\n\n" + f; return null; }
+            if (scan == ScanResult.Malware) { malware = true; msg = "BLOCKED: your antivirus found a threat in this file.\n\n" + f; return null; }
 
             Doc d;
             if (Encoding.ASCII.GetString(b, 0, Math.Min(5, b.Length)).StartsWith("{\\rt"))
@@ -402,21 +402,21 @@ public class MainForm : Form
                 LoadInto(d, r);
                 // Content was dropped: do not let Ctrl+S overwrite the original.
                 d.FilePath = r.Blocked > 0 ? null : f;
-                if (r.Blocked > 0) msg = r.Blocked + " objek/gambar tidak aman dibuang. Dibuka sebagai salinan; file asli tidak diubah.";
+                if (r.Blocked > 0) msg = r.Blocked + " unsafe object(s)/image(s) removed. Opened as a copy; the original file is unchanged.";
             }
             else
             {
                 Encoding e; string t = Decode(b, out e);
-                if (t.IndexOf('\0') >= 0) { msg = "Ini file biner (bukan teks), tidak dibuka."; return null; }
+                if (t.IndexOf('\0') >= 0) { msg = "This is a binary file, not text. It was not opened."; return null; }
                 d = target ?? AddDoc();
                 d.Ed.Text = t; Fresh(d);
                 d.FilePath = f; d.Enc = e; d.Eol = t.Contains("\r\n") || !t.Contains("\n") ? "\r\n" : "\n";
             }
             d.Stamp = stamp;
-            if (msg == null && scan == ScanResult.Unavailable) msg = "Dibuka tanpa scan tambahan: antivirus di PC ini tidak menyediakan AMSI.";
+            if (msg == null && scan == ScanResult.Unavailable) msg = "Opened without an extra scan: the antivirus on this PC does not provide AMSI.";
             return d;
         }
-        catch (Exception e) { msg = "Gagal membuka file: " + e.Message; return null; }
+        catch (Exception e) { msg = "Could not open the file: " + e.Message; return null; }
     }
 
     static string Decode(byte[] b, out Encoding e)
@@ -442,23 +442,23 @@ public class MainForm : Form
         bool isRtf = target != null && Path.GetExtension(target).ToLowerInvariant() == ".rtf";
         if (doc.Rich && !isRtf && target != null && !ask)
         {
-            MessageBox.Show(this, "Catatan ini berisi gambar atau tabel. File teks biasa tidak bisa menyimpannya, jadi simpan sebagai .rtf.", "LightNote");
+            MessageBox.Show(this, "This note contains images or tables. Plain text files cannot store them, so save it as .rtf.", "LightNote");
             ask = true;
         }
         if (target == null || ask)
             using (var d = new SaveFileDialog { AddExtension = true })
             {
-                d.Filter = doc.Rich ? "Catatan + gambar/tabel (*.rtf)|*.rtf" : "Teks (*.txt)|*.txt|Catatan + gambar/tabel (*.rtf)|*.rtf|Semua file|*.*";
+                d.Filter = doc.Rich ? "Note with images/tables (*.rtf)|*.rtf" : "Text (*.txt)|*.txt|Note with images/tables (*.rtf)|*.rtf|All files|*.*";
                 d.DefaultExt = doc.Rich ? "rtf" : "txt";
                 if (target != null) d.FileName = doc.Rich ? Path.GetFileNameWithoutExtension(target) : Path.GetFileName(target);
                 if (d.ShowDialog(this) != DialogResult.OK) return false;
                 target = d.FileName;
                 if (doc.Rich && !target.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase)) target += ".rtf";
             }
-        else if (ChangedOnDisk() && MessageBox.Show(this, "File ini sudah diubah oleh program lain sejak dibuka di sini. Timpa dengan versi di tab ini?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+        else if (ChangedOnDisk() && MessageBox.Show(this, "Another program has changed this file since it was opened here. Overwrite it with the version in this tab?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
             return false;
         try { SaveTo(target, doc); return true; }
-        catch (Exception e) { MessageBox.Show(this, "Gagal menyimpan: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); return false; }
+        catch (Exception e) { MessageBox.Show(this, "Could not save: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error); return false; }
     }
 
     public void SaveTo(string target, SafeRtf doc)
@@ -477,7 +477,7 @@ public class MainForm : Form
         Workspace.AtomicWrite(target, data);
         cur.FilePath = target; cur.Stamp = File.GetLastWriteTimeUtc(target).Ticks;
         Ed.Modified = false; UpdateTitle(); Ed.Highlight(); ws.Touch();
-        status.Text = "Tersimpan: " + target;
+        status.Text = "Saved: " + target;
     }
 
 }
