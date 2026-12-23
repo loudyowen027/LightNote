@@ -12,6 +12,7 @@ public class SafeRtf
 {
     public int Images;
     public int Blocked;
+    public bool Styled;   // had bold, colours, links... which LightNote does not keep
     public string Body = "";
     public readonly List<TableRow> Rows = new List<TableRow>();
     public bool Rich { get { return Images > 0 || Rows.Count > 0; } }   // needs .rtf, plain text would lose it
@@ -55,7 +56,8 @@ public class SafeRtf
     static readonly HashSet<string> Dangerous = new HashSet<string>(new[] {
         "object", "objdata", "template", "datastore" });
 
-    readonly StringBuilder o = new StringBuilder();
+    static readonly HashSet<string> Style = new HashSet<string>(new[] { "b", "i", "ul", "strike", "highlight", "cb", "field", "qc", "qr", "qj", "li", "fi", "super", "sub", "pntext", "ls" });
+    StringBuilder o = new StringBuilder();
     readonly List<byte> pending = new List<byte>();
     int pendingCp;
 
@@ -63,7 +65,7 @@ public class SafeRtf
     {
         var r = new SafeRtf();
         r.Run(s);
-        r.Body = r.o.ToString();
+        r.Body = r.o.ToString(); r.o = null; // with images this is tens of MB: do not keep it twice
         return r;
     }
 
@@ -257,6 +259,7 @@ public class SafeRtf
                 continue;
             }
             if (uSkip > 0) { uSkip--; continue; }
+            if ((!has || p != 0) && Style.Contains(w)) Styled = true;
             switch (w)
             {
                 case "fonttbl": st.FontTable = true; break;

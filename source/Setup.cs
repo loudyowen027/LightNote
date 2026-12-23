@@ -11,10 +11,12 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("LightNote Setup")]
 [assembly: AssemblyProduct("LightNote")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyCompany("loudyowen027")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 loudyowen027")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 // Per-user installer and uninstaller in one file. Needs no administrator rights.
-// Switches: /uninstall /silent /deletedata, and "/root <folder>" to redirect everything for testing.
+// Switches: /uninstall /silent /deletedata /update (used by the app itself: waits for it to close, keeps the shortcut choices, reopens it), and "/root <folder>" to redirect everything for testing.
 static class Setup
 {
     [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
@@ -59,12 +61,13 @@ static class Setup
         ((IPersistFile)l).Save(Path.Combine(folder, "LightNote.lnk"), true); Marshal.ReleaseComObject(l);
     }
     // A shortcut with our name that points elsewhere is not ours: leave it alone.
-    static void Unlink(string folder)
+    static bool Ours(string folder)
     {
-        string f = Path.Combine(folder, "LightNote.lnk"); if (!File.Exists(f)) return;
+        string f = Path.Combine(folder, "LightNote.lnk"); if (!File.Exists(f)) return false;
         var l = (IShellLinkW)new ShellLink(); ((IPersistFile)l).Load(f, 0); var b = new StringBuilder(1024); l.GetPath(b, b.Capacity, IntPtr.Zero, 4); Marshal.ReleaseComObject(l);
-        if (string.Equals(b.ToString(), App, StringComparison.OrdinalIgnoreCase)) File.Delete(f);
+        return string.Equals(b.ToString(), App, StringComparison.OrdinalIgnoreCase);
     }
+    static void Unlink(string folder) { if (Ours(folder)) File.Delete(Path.Combine(folder, "LightNote.lnk")); }
     static void Reg(string key, string name, object v) { using (var k = Registry.CurrentUser.CreateSubKey(key)) k.SetValue(name, v); }
 
     static bool Running()
@@ -90,7 +93,7 @@ static class Setup
         else Registry.CurrentUser.DeleteSubKeyTree(classes + @"\*\shell\LightNote", false);
 
         string un = "\"" + Un + "\" /uninstall" + (root == null ? "" : " /root \"" + root + "\"");
-        Reg(unins, "DisplayName", "LightNote"); Reg(unins, "DisplayVersion", "1.2.0"); Reg(unins, "DisplayIcon", App); Reg(unins, "InstallLocation", dir);
+        Reg(unins, "DisplayName", "LightNote"); Reg(unins, "DisplayVersion", "1.4.0"); Reg(unins, "Publisher", "loudyowen027"); Reg(unins, "DisplayIcon", App); Reg(unins, "InstallLocation", dir);
         Reg(unins, "UninstallString", un); Reg(unins, "QuietUninstallString", un + " /silent"); Reg(unins, "NoModify", 1); Reg(unins, "NoRepair", 1);
         Reg(unins, "EstimatedSize", (int)((new FileInfo(App).Length + new FileInfo(Un).Length) / 1024));
         SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
@@ -120,6 +123,23 @@ static class Setup
         return true;
     }
 
+    static int Update()
+    {
+        int code = 0;
+        try
+        {
+            for (int i = 0; Running(); i++) { if (i >= 120) throw new IOException("LightNote is still running."); System.Threading.Thread.Sleep(250); }
+            bool context; using (var k = Registry.CurrentUser.OpenSubKey(classes + @"\*\shell\LightNote")) context = k != null;
+            Install(Ours(desk), context);
+        }
+        catch (Exception e)
+        {
+            code = 1; if (silent) Console.Error.WriteLine(e); else MessageBox.Show("The update failed: " + e.Message, "LightNote", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        if (!silent && File.Exists(App)) using (Process.Start(new ProcessStartInfo(App) { WorkingDirectory = dir, UseShellExecute = false })) { }
+        return code;
+    }
+
     public static Form Window(bool un)
     {
         var f = new Form { Text = un ? "Uninstall LightNote" : "Install LightNote", AutoScaleDimensions = new SizeF(96, 96), AutoScaleMode = AutoScaleMode.Dpi, Font = new Font("Segoe UI", 9f), ClientSize = new Size(420, 226), FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, StartPosition = FormStartPosition.CenterScreen, BackColor = Color.White };
@@ -128,7 +148,7 @@ static class Setup
         f.Controls.Add(new Label { Text = un ? "Remove LightNote from this PC?" : "LightNote", Font = new Font("Segoe UI Semibold", 13f), Left = 70, Top = 12, AutoSize = true });
         f.Controls.Add(new Label { Text = un ? "Notes you saved as files will not be deleted." : "Installs for this Windows account only. No admin rights needed.", Left = 72, Top = 40, AutoSize = true, ForeColor = Color.DimGray });
         Func<string, int, bool, CheckBox> box = delegate(string t, int y, bool on) { var c = new CheckBox { Text = t, Left = 22, Top = y, Width = 385, Checked = on }; f.Controls.Add(c); return c; };
-        CheckBox a = un ? box("Also delete Memory, settings and unsaved tabs", 82, false) : box("Create a desktop shortcut", 78, true);
+        CheckBox a = un ? box("Also delete settings and unsaved tabs", 82, false) : box("Create a desktop shortcut", 78, true);
         CheckBox b = un ? null : box("Add \"Open with LightNote\" to the file right-click menu", 104, true), run = un ? null : box("Open LightNote when finished", 130, true);
         var ok = new Button { Text = un ? "Uninstall" : "Install", Left = 222, Top = 182, Width = 90, Height = 28 }; var no = new Button { Text = "Cancel", Left = 320, Top = 182, Width = 84, Height = 28, DialogResult = DialogResult.Cancel };
         f.Controls.Add(ok); f.Controls.Add(no); f.AcceptButton = ok; f.CancelButton = no;
@@ -139,7 +159,7 @@ static class Setup
                 if (!WaitClosed()) return;
                 if (un)
                 {
-                    if (a.Checked && MessageBox.Show(f, "Memory (including passwords) and unsaved tabs will be permanently deleted. Continue?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                    if (a.Checked && MessageBox.Show(f, "Settings and unsaved tabs will be permanently deleted. Continue?", "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                     Uninstall(a.Checked); MessageBox.Show(f, "LightNote has been removed.", "LightNote");
                 }
                 else { Install(a.Checked, b.Checked); if (run.Checked) Process.Start(new ProcessStartInfo(App) { WorkingDirectory = dir, UseShellExecute = false }); else MessageBox.Show(f, "LightNote has been installed.", "LightNote"); }
@@ -154,11 +174,11 @@ static class Setup
     static int Main(string[] a)
     {
         try { SetDefaultDllDirectories(0x800); } catch (Exception) { }
-        bool un = false, del = false, moved = false;
+        bool un = false, del = false, moved = false, update = false;
         for (int i = 0; i < a.Length; i++)
         {
             string s = a[i].ToLowerInvariant();
-            if (s == "/uninstall") un = true; else if (s == "/silent") silent = true; else if (s == "/deletedata") del = true; else if (s == "/moved") moved = true;
+            if (s == "/uninstall") un = true; else if (s == "/silent") silent = true; else if (s == "/deletedata") del = true; else if (s == "/moved") moved = true; else if (s == "/update") update = true;
             else if (s == "/root" && i + 1 < a.Length) root = Path.GetFullPath(a[++i]);
         }
         Places();
@@ -170,6 +190,7 @@ static class Setup
             return 0;
         }
         Application.EnableVisualStyles();
+        if (update && !un) return Update();
         if (!silent) { Application.Run(Window(un)); return 0; }
         try { if (!WaitClosed()) return 2; if (un) Uninstall(del); else Install(true, true); return 0; }
         catch (Exception e) { Console.Error.WriteLine(e); return 1; }

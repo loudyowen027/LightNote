@@ -10,7 +10,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("LightNote")]
 [assembly: AssemblyProduct("LightNote")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyCompany("loudyowen027")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 loudyowen027")]
+[assembly: AssemblyVersion("1.4.0.0")]
 // Selects the modern RichEdit control (needed for native PNG images).
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -20,6 +22,7 @@ static class Native
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int m, IntPtr w, [MarshalAs(UnmanagedType.IUnknown)] out object o);
     [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(Point p);
     [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr h, int flags);
+    [DllImport("ole32.dll")] public static extern int RevokeDragDrop(IntPtr h);
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] public static extern int SetWindowTheme(IntPtr h, string app, string id);
     [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int pid);

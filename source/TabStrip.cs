@@ -8,7 +8,7 @@ public class TabStrip : Control
 {
     public Func<int> Count; public Func<int, string> Title; public Func<int, bool> Dirty;
     public event Action<int> Picked, CloseClicked; public event Action NewClicked; public event Action<int, int> Moved;
-    public event Action<int, Point> TearMove, TearDrop; public event Action TearEnd;
+    public event Action<int, Point> TearMove, TearDrop, MenuAsked; public event Action TearEnd;
     public Theme Theme = Theme.All[1];
     int active, offset, hover = -1, drag = -1; bool hoverX, torn; Point down;
     readonly float k;
@@ -71,6 +71,7 @@ public class TabStrip : Control
         base.OnMouseDown(e);
         int i = Hit(e.Location);
         if (e.Button == MouseButtons.Middle) { if (i >= 0) CloseClicked(i); return; }
+        if (e.Button == MouseButtons.Right) { if (i >= 0) { Picked(i); MenuAsked(i, e.Location); } return; }
         if (e.Button != MouseButtons.Left) return;
         if (Plus.Contains(e.Location)) { NewClicked(); return; }
         if (i < 0) { if (e.Clicks == 2) NewClicked(); return; }

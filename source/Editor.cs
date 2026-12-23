@@ -42,7 +42,7 @@ public partial class Editor : RichTextBox
     const int MaxHighlight = 300000;
 
     readonly Timer paint = new Timer { Interval = 180 }, scroll = new Timer { Interval = 40 };
-    bool quiet, painted; string shownText; byte[] shown, want;
+    bool quiet, bulk, painted; string shownText; byte[] shown, want;
 
     public Editor()
     {
@@ -55,7 +55,14 @@ public partial class Editor : RichTextBox
     }
     protected override void Dispose(bool d) { if (d) { paint.Dispose(); scroll.Dispose(); } base.Dispose(d); }
 
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); ThemeScrollbars(); }
+    public event Action<int> ZoomWheel;
+    float zoom = 1f; // the control forgets it when a document is loaded
+    public void SetZoom(float z) { zoom = z; if (Math.Abs(ZoomFactor - z) > 0.001f) ZoomFactor = z; HideHover(); }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e); ThemeScrollbars();
+        Native.RevokeDragDrop(Handle); // the control would embed dropped files as objects; the window handles drops instead
+    }
     void ThemeScrollbars() { Native.SetWindowTheme(Handle, Theme.Dark ? "DarkMode_Explorer" : "Explorer", null); }
     protected override void OnTextChanged(EventArgs e) { if (quiet) return; rawCache = null; scroll.Stop(); want = null; paint.Stop(); paint.Start(); base.OnTextChanged(e); }
 
@@ -147,19 +154,35 @@ public partial class Editor : RichTextBox
         catch (COMException) { }
         finally { Native.SendMessage(Handle, 0x0B, (IntPtr)1, IntPtr.Zero); Invalidate(); }
     }
+    // The control animates every wheel notch and falls seconds behind in long notes, so the view is moved directly.
+    [DllImport("user32.dll", EntryPoint = "SendMessage")] static extern IntPtr ScrollPos(IntPtr h, int m, IntPtr w, ref Point p);
+    static int scrolledAt = Environment.TickCount - 60000; double wheelRest;
+    public static int SinceScroll { get { return unchecked(Environment.TickCount - scrolledAt) & int.MaxValue; } } // ms, any editor
+    bool WheelScroll(int delta)
+    {
+        int lines = SystemInformation.MouseWheelScrollLines; if (delta == 0 || lines == 0) return true;
+        double notch = lines < 0 ? ClientSize.Height * 0.9 : Math.Min(ClientSize.Height * 0.9, lines * 36 * DeviceDpi / 96.0);
+        if (delta > 0 != wheelRest < 0) wheelRest = 0; // direction changed
+        wheelRest -= delta / 120.0 * notch; int by = (int)wheelRest; wheelRest -= by; // touchpads send small steps
+        scrolledAt = Environment.TickCount; HideHover(); if (by == 0) return true;
+        var p = new Point(); ScrollPos(Handle, 0x4DD, IntPtr.Zero, ref p); p.Y = Math.Max(0, p.Y + by); ScrollPos(Handle, 0x4DE, IntPtr.Zero, ref p);
+        Scrolled(); return true;
+    }
     void Scrolled() { if (want != null && !quiet && !paint.Enabled && !scroll.Enabled) scroll.Start(); }
-    protected override void OnVScroll(EventArgs e) { base.OnVScroll(e); Scrolled(); }
-    protected override void OnSelectionChanged(EventArgs e) { if (quiet) return; base.OnSelectionChanged(e); Scrolled(); }
+    protected override void OnVScroll(EventArgs e) { scrolledAt = Environment.TickCount; base.OnVScroll(e); Scrolled(); }
+    protected override void OnSelectionChanged(EventArgs e) { if (quiet || bulk) return; base.OnSelectionChanged(e); Scrolled(); }
     protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Scrolled(); }
     bool InCode(int p) { return Code.Exists(delegate(Syntax.Region r) { return p >= r.Start && p <= r.End; }); }
 
     string Wrap(SafeRtf r) { return r.ToRtf(Font.Name, Font.SizeInPoints, Theme.Fore); }
-    public void LoadClean(SafeRtf r) { shown = null; want = null; rawCache = null; HiddenRows = 0; Rtf = Wrap(r); rawCache = null; }
+    public void LoadClean(SafeRtf r) { shown = null; want = null; rawCache = null; HiddenRows = 0; Rtf = Wrap(r); rawCache = null; SetZoom(zoom); }
 
     // WM_PASTE is the only other route in (context menus, accessibility tools).
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x302) { SafePaste(); return; }
+        if (m.Msg == 0x20A && (m.WParam.ToInt64() & 8) != 0) { if (ZoomWheel != null) ZoomWheel((short)((m.WParam.ToInt64() >> 16) & 0xFFFF) > 0 ? 1 : -1); return; } // Ctrl + wheel
+        if (m.Msg == 0x20A && (m.WParam.ToInt64() & 4) == 0 && WheelScroll((short)((m.WParam.ToInt64() >> 16) & 0xFFFF))) { m.Result = IntPtr.Zero; return; }
         if (menuCol != null && Mouse(ref m)) return;
         base.WndProc(ref m);
         if (m.Msg == 0x115 || m.Msg == 0x20A) { HideHover(); Scrolled(); }
@@ -170,6 +193,7 @@ public partial class Editor : RichTextBox
     {
         if (k == (Keys.Control | Keys.V) || k == (Keys.Shift | Keys.Insert) || k == (Keys.Control | Keys.Shift | Keys.V)) { SafePaste(); return true; }
         if (k == Keys.Escape && CancelResize()) return true;
+        if (k == Keys.Enter && ContinueList()) return true;
         return base.ProcessCmdKey(ref m, k);
     }
 
@@ -352,18 +376,19 @@ public partial class Editor : RichTextBox
         if (Array.IndexOf(new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }, x) < 0) { Say(Lang.T("Skipped, not an image: ") + Path.GetFileName(f)); return; }
         byte[] b = File.ReadAllBytes(f);
         if (Antivirus.Scan(b, f) == ScanResult.Malware) { Say(Lang.T("BLOCKED by antivirus: ") + Path.GetFileName(f)); return; }
-        using (var ms = new MemoryStream(b)) using (var im = Image.FromStream(ms)) InsertImage(im);
+        using (var ms = new MemoryStream(b)) using (var im = Image.FromStream(ms)) InsertImage(im, Pictures.CleanJpeg(b, im));
     }
 
-    public void InsertImage(Image im)
+    // jpeg: the file as it is. Photos stored as PNG would be several times larger.
+    public void InsertImage(Image im, byte[] jpeg = null)
     {
-        byte[] data;
-        using (var ms = new MemoryStream()) { im.Save(ms, ImageFormat.Png); data = ms.ToArray(); }
+        byte[] data = jpeg;
+        if (jpeg == null) using (var ms = new MemoryStream()) { im.Save(ms, ImageFormat.Png); data = ms.ToArray(); }
         // Shown at most as wide as the window; the full resolution stays in the file.
         double scale = Math.Min(1.0, Math.Max(200, ClientSize.Width - 30) / (double)im.Width), dpi;
         using (var g = CreateGraphics()) dpi = g.DpiX;
         int w = Math.Max(1, (int)(im.Width * scale * 1440 / dpi)), h = Math.Max(1, (int)(im.Height * scale * 1440 / dpi));
-        SelectedRtf = Wrap(new SafeRtf { Body = SafeRtf.Picture(data, true, im.Width, im.Height, w, h) });
+        SelectedRtf = Wrap(new SafeRtf { Body = SafeRtf.Picture(data, jpeg == null, im.Width, im.Height, w, h) });
     }
     void Say(string s) { if (Notice != null) Notice(s); }
 }

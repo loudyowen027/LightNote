@@ -15,7 +15,7 @@ class Ghost : Form
     public void Follow(Point p, string text, Theme t) { l.Text = text; BackColor = t.Hover; ForeColor = t.Fore; Location = new Point(p.X + 14, p.Y + 14); if (!Visible) Show(); Update(); }
 }
 
-public class MainForm : Form
+public partial class MainForm : Form
 {
     readonly Workspace ws;
     readonly List<Doc> docs = new List<Doc>();
@@ -28,12 +28,14 @@ public class MainForm : Form
     readonly MenuStrip menu = new MenuStrip();
     readonly TabStrip tabs = new TabStrip();
     readonly Panel pad = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10, 6, 0, 0) };
-    readonly Panel findBar = new Panel { Dock = DockStyle.Bottom, Height = 34, Visible = false };
-    readonly TextBox findBox = new TextBox { Left = 10, Top = 5, Width = 280, BorderStyle = BorderStyle.FixedSingle };
+    readonly FlowLayoutPanel findBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 3, 8, 3), Visible = false };
+    readonly TextBox findBox = new TextBox { Width = 200, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3, 4, 3, 3) }, withBox = new TextBox { Width = 200, BorderStyle = BorderStyle.FixedSingle, Margin = new Padding(3, 4, 3, 3) };
+    readonly CheckBox caseBox = new CheckBox { Text = "Match case", AutoSize = true, Margin = new Padding(6, 6, 3, 3) };
+    readonly List<Control> replaceOnly = new List<Control>();
+    readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
     readonly Label status = new Label { Dock = DockStyle.Bottom, Height = 24, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 0, 0), AutoEllipsis = true, UseMnemonic = false };
     readonly List<ToolStripMenuItem> themeItems = new List<ToolStripMenuItem>();
-    readonly MemoryPanel memory;
-    ToolStripMenuItem wrapItem, calcItem, langMenu; Ghost ghost;
+    ToolStripMenuItem wrapItem, calcItem, langMenu, recentMenu, topItem; Ghost ghost;
     static string Filter { get { return Lang.T("Notes|*.txt;*.rtf;*.md;*.log;*.csv;*.json;*.xml;*.ini|Code|*.cs;*.js;*.ts;*.py;*.java;*.c;*.cpp;*.h;*.go;*.rs;*.php;*.html;*.css;*.sql;*.sh;*.ps1;*.bat;*.yml;*.yaml|All files|*.*"); } }
     const long MaxFile = 100L * 1024 * 1024;
 
@@ -45,7 +47,7 @@ public class MainForm : Form
 
     public MainForm(Workspace w)
     {
-        ws = w; memory = new MemoryPanel(ws.Memory);
+        ws = w;
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         Font = new Font("Segoe UI", 9f); ClientSize = new Size(900, 600); StartPosition = FormStartPosition.CenterScreen;
         Icon = AppIcon;
@@ -53,10 +55,19 @@ public class MainForm : Form
         var file = AddMenu("&File");
         Item(file, "&New Tab", Keys.Control | Keys.N, delegate { NewTab(); });
         Item(file, "&Open...", Keys.Control | Keys.O, delegate { OpenDialog(); });
+        recentMenu = new ToolStripMenuItem("&Recent files"); recentMenu.DropDownItems.Add("-"); file.DropDownItems.Add(recentMenu);
+        recentMenu.DropDownOpening += delegate { FillRecent(); };
         Item(file, "&Save", Keys.Control | Keys.S, delegate { Save(false); });
         Item(file, "Save &As...", Keys.Control | Keys.Shift | Keys.S, delegate { Save(true); });
+        Item(file, "&Print...", Keys.Control | Keys.P, delegate { PrintNote(); });
+        Item(file, "Save as P&DF...", Keys.None, delegate { PdfDialog(); });
+        file.DropDownItems.Add(new ToolStripSeparator());
+        Item(file, "Rena&me Tab...", Keys.F2, delegate { RenameDialog(cur); });
+        Item(file, "Version &history...", Keys.None, delegate { HistoryDialog(); });
         Item(file, "&Close Tab", Keys.Control | Keys.W, delegate { CloseTab(docs.IndexOf(cur), false); });
+        Item(file, "Reopen Closed &Tab", Keys.Control | Keys.Shift | Keys.T, delegate { ReopenTab(); });
         Item(file, "Move Tab to New &Window", Keys.Control | Keys.Shift | Keys.N, delegate { if (docs.Count > 1) ws.MoveToNewWindow(cur, null); else Say(Lang.T("This is already the only tab in this window.")); });
+        if (Vault.Portable) Item(file, "Change portable &password...", Keys.None, delegate { ws.ChangePassword(this); });
         file.DropDownItems.Add(new ToolStripSeparator());
         Item(file, "E&xit", Keys.None, delegate { ws.Exit(); });
 
@@ -70,8 +81,16 @@ public class MainForm : Form
         Hint(edit, "Select &All", "Ctrl+A", delegate { Ed.SelectAll(); });
         edit.DropDownItems.Add(new ToolStripSeparator());
         Item(edit, "Insert &Image...", Keys.Control | Keys.Shift | Keys.I, delegate { ImageDialog(); });
-        Item(edit, "&Find...", Keys.Control | Keys.F, delegate { ShowFind(); });
-        Item(edit, "Find &Next", Keys.F3, delegate { FindNext(); });
+        Item(edit, "Reduce image sizes...", Keys.None, delegate { ShrinkDialog(); });
+        Item(edit, "Chec&klist", Keys.Control | Keys.Shift | Keys.C, delegate { Ed.Checklist(); });
+        Item(edit, "Insert &date and time", Keys.F5, delegate { Ed.SelectedText = DateTime.Now.ToString("g"); });
+        edit.DropDownItems.Add(new ToolStripSeparator());
+        Item(edit, "&Find...", Keys.Control | Keys.F, delegate { ShowFind(false); });
+        Item(edit, "Search in &all tabs...", Keys.Control | Keys.Shift | Keys.F, delegate { SearchDialog(); });
+        Item(edit, "Find &Next", Keys.F3, delegate { FindNext(false); });
+        Item(edit, "Find Pre&vious", Keys.Shift | Keys.F3, delegate { FindNext(true); });
+        Item(edit, "&Replace...", Keys.Control | Keys.H, delegate { ShowFind(true); });
+        Item(edit, "&Go to line...", Keys.Control | Keys.G, delegate { GoToLine(); });
 
         var view = AddMenu("&View");
         for (int i = 0; i < Theme.All.Length; i++)
@@ -81,11 +100,15 @@ public class MainForm : Form
         }
         view.DropDownItems.Add(new ToolStripSeparator());
         wrapItem = Item(view, "&Word Wrap", Keys.Alt | Keys.Z, delegate { ws.Wrap = !ws.Wrap; ws.SettingsChanged(); });
+        topItem = Item(view, "Always on &top", Keys.None, delegate { ws.OnTop = !ws.OnTop; ws.SettingsChanged(); });
         langMenu = new ToolStripMenuItem("&Code colours"); view.DropDownItems.Add(langMenu);
         LangItem("Automatic", ""); LangItem("Off", "off"); langMenu.DropDownItems.Add(new ToolStripSeparator());
         foreach (var l in Syntax.All) LangItem(l.Name, l.Name);
         langMenu.DropDownOpening += delegate { foreach (ToolStripItem i in langMenu.DropDownItems) { var m = i as ToolStripMenuItem; if (m != null) m.Checked = (string)m.Tag == Ed.LangMode; } };
         Item(view, "&Font...", Keys.None, delegate { FontDialog(); });
+        Hint(view, "Zoom &in", "Ctrl++", delegate { Zoom(1); });
+        Hint(view, "Zoom &out", "Ctrl+-", delegate { Zoom(-1); });
+        Hint(view, "&Normal size", "Ctrl+0", delegate { Zoom(0); });
         view.DropDownItems.Add(new ToolStripSeparator());
         var speech = new ToolStripMenuItem("&Language"); view.DropDownItems.Add(speech);
         foreach (string n in Lang.All) { string name = n; speech.DropDownItems.Add(new ToolStripMenuItem(n, null, delegate { Lang.Set(name); ws.SettingsChanged(); }) { Tag = n }); }
@@ -111,24 +134,27 @@ public class MainForm : Form
         Item(table, "&Sum the numbers above", Keys.Control | Keys.Alt | Keys.S, delegate { Ed.SumColumn(); });
         calcItem = Item(table, "Calculate &automatically when typing =", Keys.None, delegate { ws.AutoCalc = !ws.AutoCalc; ws.SettingsChanged(); });
 
-        var mem = AddMenu("&Memory");
-        Item(mem, "&Open / close Memory", Keys.Control | Keys.M, delegate { ToggleMemory(); });
-        Item(mem, "&Save selected text...", Keys.Control | Keys.Shift | Keys.M, delegate { memory.AddNew(Ed.SelectedText); });
-        if (Vault.Portable) Item(mem, "Change portable &password...", Keys.None, delegate { ws.ChangePassword(this); });
-        memory.Insert += delegate(MemoryItem i) { Ed.SelectedText = i.Text; Ed.Focus(); };
-        memory.CopyItem += delegate(MemoryItem i)
-        {
-            try { ws.CopyMemory(i); Say(i.Secret ? "\"" + i.Name + Lang.T("\" copied. The clipboard will be cleared in 30 seconds.") : "\"" + i.Name + Lang.T("\" copied.")); }
-            catch (Exception e) { Say(Lang.T("Copy failed: ") + e.Message); }
-        };
-        memory.Leave2 += delegate { Ed.Focus(); };
+        var help = AddMenu("&Help");
+        Item(help, "Check for &updates...", Keys.None, delegate { Updater.Check(ws); });
+        Item(help, "LightNote " + Updater.Current, Keys.None, null).Enabled = false;
 
         findBar.Controls.Add(findBox);
-        findBar.Controls.Add(new Label { Text = "Enter = find next, Esc = close", Left = 300, Top = 8, AutoSize = true });
-        findBox.KeyDown += delegate(object s, KeyEventArgs e)
+        FindButton("Next", delegate { FindNext(false); }, false); FindButton("Previous", delegate { FindNext(true); }, false);
+        findBar.Controls.Add(caseBox);
+        FindButton("Close", delegate { HideFind(); }, false); findBar.SetFlowBreak(findBar.Controls[findBar.Controls.Count - 1], true);
+        findBar.Controls.Add(withBox); replaceOnly.Add(withBox);
+        FindButton("Replace", delegate { ReplaceOne(); }, true); FindButton("Replace all", delegate { ReplaceAll(); }, true);
+        findBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { FindNext(e.Shift); e.SuppressKeyPress = true; } };
+        withBox.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { ReplaceOne(); e.SuppressKeyPress = true; } };
+        var hint = new ToolTip(); hint.SetToolTip(findBox, Lang.T("Find")); hint.SetToolTip(withBox, Lang.T("Replace with"));
+        Disposed += delegate { hint.Dispose(); tabMenu.Dispose(); };
+
+        AllowDrop = true;
+        DragEnter += delegate(object s, DragEventArgs e) { e.Effect = e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffect & DragDropEffects.Copy) != 0 ? DragDropEffects.Copy : DragDropEffects.None; };
+        DragDrop += delegate(object s, DragEventArgs e)
         {
-            if (e.KeyCode == Keys.Enter) { FindNext(); e.SuppressKeyPress = true; }
-            else if (e.KeyCode == Keys.Escape) { findBar.Visible = false; Ed.Focus(); e.SuppressKeyPress = true; }
+            var f = e.Data.GetData(DataFormats.FileDrop) as string[]; if (f == null) return;
+            BeginInvoke((Action)delegate { Activate(); DropFiles(f); }); // the program that started the drag waits until this returns
         };
 
         tabs.Count = delegate { return docs.Count; };
@@ -137,6 +163,7 @@ public class MainForm : Form
         tabs.Picked += delegate(int i) { ShowDoc(docs[i]); };
         tabs.CloseClicked += delegate(int i) { CloseTab(i, false); };
         tabs.NewClicked += NewTab;
+        tabs.MenuAsked += delegate(int i, Point p) { FillTabMenu(docs[i]); tabMenu.Show(tabs, p); };
         tabs.Moved += delegate(int a, int b) { Doc d = docs[a]; docs.RemoveAt(a); docs.Insert(b, d); tabs.Show(docs.IndexOf(cur)); ws.Touch(); };
         tabs.TearMove += delegate(int i, Point p)
         {
@@ -148,7 +175,7 @@ public class MainForm : Form
         // Posted: dropping the last tab closes this window, which must not happen inside its own mouse event.
         tabs.TearDrop += delegate(int i, Point p) { Doc d = docs[i]; BeginInvoke((Action)delegate { Drop(d, p); }); };
 
-        Controls.Add(pad); Controls.Add(memory); Controls.Add(findBar); Controls.Add(status); Controls.Add(tabs); Controls.Add(menu);
+        Controls.Add(pad); Controls.Add(findBar); Controls.Add(status); Controls.Add(tabs); Controls.Add(menu);
         MainMenuStrip = menu; Translate();
 
         FormClosing += OnClosingForm;
@@ -159,8 +186,8 @@ public class MainForm : Form
     // Fixed texts are created in English; Lang remembers the original so the language can change while running.
     void Translate()
     {
-        Lang.Apply(menu.Items); memory.Translate();
-        foreach (Control c in findBar.Controls) if (c is Label) Lang.Apply(c);
+        Lang.Apply(menu.Items);
+        foreach (Control c in findBar.Controls) if (!(c is TextBox)) Lang.Apply(c);
     }
     void LangItem(string text, string mode)
     {
@@ -188,6 +215,10 @@ public class MainForm : Form
     protected override bool ProcessCmdKey(ref Message m, Keys k)
     {
         if (k == Keys.Escape && tabs.Dragging) { tabs.CancelDrag(); return true; }
+        if (k == Keys.Escape && findBar.Visible) { HideFind(); return true; }
+        if (k == (Keys.Control | Keys.Oemplus) || k == (Keys.Control | Keys.Shift | Keys.Oemplus) || k == (Keys.Control | Keys.Add)) { Zoom(1); return true; }
+        if (k == (Keys.Control | Keys.OemMinus) || k == (Keys.Control | Keys.Subtract)) { Zoom(-1); return true; }
+        if (k == (Keys.Control | Keys.D0) || k == (Keys.Control | Keys.NumPad0)) { Zoom(0); return true; }
         if (k == (Keys.Control | Keys.Tab) || k == (Keys.Control | Keys.PageDown)) { Step(1); return true; }
         if (k == (Keys.Control | Keys.Shift | Keys.Tab) || k == (Keys.Control | Keys.PageUp)) { Step(-1); return true; }
         if (k == (Keys.Control | Keys.T)) { NewTab(); return true; }
@@ -201,10 +232,10 @@ public class MainForm : Form
         var d = new Doc(); Editor e = d.Ed;
         e.Visible = false; e.Font = ws.EdFont; e.WordWrap = ws.Wrap; e.AutoCalc = ws.AutoCalc;
         Adopt(d, docs.Count); IntPtr force = e.Handle;
-        e.SetTheme(ws.Theme); e.Modified = false; e.ClearUndo();
+        e.SetTheme(ws.Theme); e.SetZoom(ws.Zoom / 100f); e.Modified = false; e.ClearUndo();
         // The tab can move to another window, so always go through its current owner.
         e.Notice += delegate(string m) { d.Owner.Say(m); };
-        e.SaveToMemory += delegate(string t) { d.Owner.memory.AddNew(t); };
+        e.ZoomWheel += delegate(int by) { d.Owner.Zoom(by); };
         e.AskTable += delegate { d.Owner.TableDialog(); };
         e.ModifiedChanged += delegate { d.Owner.UpdateTitle(); };
         e.SelectionChanged += delegate { if (d == d.Owner.cur) d.Owner.ShowPosition(); };
@@ -251,6 +282,7 @@ public class MainForm : Form
                 if (r == DialogResult.Cancel || (r == DialogResult.Yes && !Save(false))) return false;
             }
         }
+        Remember(d);
         bool last = docs.Count == 1;
         if (last && ws.Windows.Count == 1) AddDoc();
         Detach(d);
@@ -284,11 +316,71 @@ public class MainForm : Form
             e.Cancel = true;
     }
 
-    void ToggleMemory()
+    // ---- closed tabs ----
+    void Remember(Doc d)
     {
-        if (memory.Visible && memory.ContainsFocus) { memory.Visible = false; Ed.Focus(); } else memory.Open();
+        if (d.FilePath == null && d.Ed.TextLength == 0) return;
+        var c = new ClosedTab { File = d.FilePath, LangMode = d.Ed.LangMode, Eol = d.Eol, Enc = d.Enc, Stamp = d.Stamp, Modified = d.Ed.Modified || d.FilePath == null, Name = d.Name };
+        if (c.Modified) c.Rtf = SafeRtf.Parse(d.Ed.Rtf).ToRtf(ws.EdFont.Name, ws.EdFont.SizeInPoints, Color.Black); // otherwise the file itself has everything
+        ws.Closed.Add(c); if (ws.Closed.Count > 10) ws.Closed.RemoveAt(0);
     }
-    public void OpenMemory(string q) { memory.Open(); memory.Search(q); }
+    public void ReopenTab()
+    {
+        if (ws.Closed.Count == 0) { Say(Lang.T("There is no closed tab to reopen.")); return; }
+        ClosedTab c = ws.Closed[ws.Closed.Count - 1]; ws.Closed.RemoveAt(ws.Closed.Count - 1);
+        if (c.Rtf == null) { OpenFile(c.File); return; }
+        Doc blank = cur != null && cur.FilePath == null && !Ed.Modified && Ed.TextLength == 0 ? cur : null;
+        Doc d = blank ?? AddDoc(); LoadInto(d, SafeRtf.Parse(c.Rtf));
+        bool open = false; foreach (Doc x in ws.Docs) if (c.File != null && string.Equals(x.FilePath, c.File, StringComparison.OrdinalIgnoreCase)) open = true;
+        d.FilePath = open ? null : c.File; d.Stamp = c.Stamp; d.Enc = c.Enc; d.Eol = c.Eol; d.Ed.LangMode = c.LangMode; d.Name = c.Name;
+        d.UpdateAutoTitle(); d.Ed.Modified = true; d.NeedsBackup = true; ShowDoc(d); ws.Touch();
+    }
+    void FillTabMenu(Doc d)
+    {
+        while (tabMenu.Items.Count > 0) tabMenu.Items[0].Dispose();
+        tabMenu.Renderer = new MenuRenderer(ws.Theme); bool file = d.FilePath != null;
+        tabMenu.Items.Add(Lang.T("Rename..."), null, delegate { RenameDialog(d); }).Enabled = !file;
+        tabMenu.Items.Add(Lang.T("Close"), null, delegate { CloseTab(docs.IndexOf(d), false); });
+        tabMenu.Items.Add(Lang.T("Close other tabs"), null, delegate { CloseOthers(d); }).Enabled = docs.Count > 1;
+        tabMenu.Items.Add(Lang.T("Move to new window"), null, delegate { ws.MoveToNewWindow(d, null); }).Enabled = docs.Count > 1;
+        tabMenu.Items.Add(new ToolStripSeparator());
+        tabMenu.Items.Add(Lang.T("Copy file path"), null, delegate { try { Clipboard.SetText(d.FilePath); } catch (Exception e) { Say(Lang.T("Copy failed: ") + e.Message); } }).Enabled = file;
+        tabMenu.Items.Add(Lang.T("Show in File Explorer"), null, delegate { try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + d.FilePath + "\""); } catch (Exception e) { Say(e.Message); } }).Enabled = file;
+    }
+    public void CloseOthers(Doc keep) { foreach (Doc x in docs.ToArray()) if (x != keep && !CloseTab(docs.IndexOf(x), false)) return; ShowDoc(keep); }
+
+    void FillRecent()
+    {
+        var q = recentMenu.DropDownItems; while (q.Count > 0) q[0].Dispose();
+        foreach (string f in ws.Recent) { string path = f; q.Add(new ToolStripMenuItem(f.Replace("&", "&&"), null, delegate { OpenRecent(path); })); }
+        if (q.Count == 0) { q.Add(new ToolStripMenuItem(Lang.T("(None)")) { Enabled = false }); return; }
+        q.Add(new ToolStripSeparator()); q.Add(new ToolStripMenuItem(Lang.T("Clear this list"), null, delegate { ws.ClearRecent(); }));
+    }
+    void OpenRecent(string f) { if (!File.Exists(f)) ws.DropRecent(f); OpenFile(f); }
+
+    // Images go into the note, everything else opens as a tab.
+    public void DropFiles(string[] files)
+    {
+        foreach (string f in files)
+        {
+            if (Directory.Exists(f)) { Say(Lang.T("Folders cannot be opened: ") + f); continue; }
+            if (Array.IndexOf(new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif" }, Path.GetExtension(f).ToLowerInvariant()) < 0) { OpenFile(f); continue; }
+            try { Ed.InsertImageFile(f); } catch (Exception e) { Say(Lang.T("Could not open the image: ") + e.Message); }
+        }
+    }
+
+    public void Zoom(int by) // steps of 10%, 0 = back to normal
+    {
+        int z = by == 0 ? 100 : Math.Max(Workspace.MinZoom, Math.Min(Workspace.MaxZoom, ws.Zoom + by * 10));
+        if (z != ws.Zoom) { ws.Zoom = z; ws.SettingsChanged(); }
+        Say("Zoom: " + z + "%");
+    }
+    void GoToLine()
+    {
+        int max = Ed.LineCount;
+        using (var d = new CountForm(ws.Theme, Lang.T("Go to line"), Lang.T("Line") + " (1-" + max + ")", max, Lang.T("Go")) { StartPosition = FormStartPosition.CenterParent })
+            if (d.ShowDialog(this) == DialogResult.OK) Ed.GoToLine(d.Count);
+    }
 
     void TableDialog()
     {
@@ -312,12 +404,13 @@ public class MainForm : Form
             if (d.Ed.WordWrap != ws.Wrap) { bool m = d.Ed.Modified; d.Ed.WordWrap = ws.Wrap; d.Ed.Modified = m; }
             if (!d.Ed.Font.Equals(ws.EdFont)) d.Ed.SetFont(ws.EdFont);
             if (d.Ed.Theme != t) d.Ed.SetTheme(t);
-            d.Ed.AutoCalc = ws.AutoCalc;
+            d.Ed.AutoCalc = ws.AutoCalc; d.Ed.SetZoom(ws.Zoom / 100f);
         }
-        wrapItem.Checked = ws.Wrap; calcItem.Checked = ws.AutoCalc; memory.SetTheme(t);
+        wrapItem.Checked = ws.Wrap; calcItem.Checked = ws.AutoCalc; topItem.Checked = ws.OnTop; if (TopMost != ws.OnTop) TopMost = ws.OnTop;
         pad.BackColor = t.Back; BackColor = t.Bar; ForeColor = t.Fore;
         status.BackColor = findBar.BackColor = t.Bar; status.ForeColor = findBar.ForeColor = t.Fore;
-        findBox.BackColor = t.Back; findBox.ForeColor = t.Fore;
+        findBox.BackColor = withBox.BackColor = t.Back; findBox.ForeColor = withBox.ForeColor = t.Fore;
+        foreach (Control c in findBar.Controls) { var b = c as Button; if (b != null) { b.BackColor = t.Bar; b.ForeColor = t.Fore; b.FlatAppearance.BorderColor = t.Hover; } }
         tabs.Theme = t; tabs.Invalidate();
         menu.Renderer = new MenuRenderer(t);
         for (int i = 0; i < themeItems.Count; i++) themeItems[i].Checked = Theme.All[i] == t;
@@ -339,8 +432,8 @@ public class MainForm : Form
     }
     void ShowPosition()
     {
-        int p = Ed.SelectionStart, line = Ed.GetLineFromCharIndex(p);
-        status.Text = Lang.T("Line ") + (line + 1) + Lang.T(", Column ") + (p - Ed.GetFirstCharIndexOfCurrentLine() + 1) + "    " + Ed.TextLength + Lang.T(" characters") + (Ed.HiddenRows > 0 ? Lang.T("    |    FILTER ON: ") + Ed.HiddenRows + Lang.T(" rows hidden") : "");
+        int line, col, words = Ed.Words; Ed.Position(out line, out col);
+        status.Text = Lang.T("Line ") + line + Lang.T(", Column ") + col + "    " + (words >= 0 ? words + Lang.T(" words") + "    " : "") + Ed.TextLength + Lang.T(" characters") + (ws.Zoom != 100 ? "    " + ws.Zoom + "%" : "") + (Ed.HiddenRows > 0 ? Lang.T("    |    FILTER ON: ") + Ed.HiddenRows + Lang.T(" rows hidden") : "");
         string sum, avg, res; int n;
         if (Ed.SelectionLength < 2 || Ed.SelectionLength > 20000) return;
         string sel = Ed.SelectedText;
@@ -349,11 +442,29 @@ public class MainForm : Form
     }
 
     // ---- find ----
-    void ShowFind() { findBar.Visible = true; if (Ed.SelectionLength > 0 && Ed.SelectionLength < 100) findBox.Text = Ed.SelectedText; findBox.Focus(); findBox.SelectAll(); }
-    void FindNext()
+    void FindButton(string text, Action a, bool replace)
     {
-        string q = findBox.Text; if (q.Length == 0) { ShowFind(); return; }
-        if (!Ed.FindNext(q)) status.Text = Lang.T("Not found: ") + q;
+        var b = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FlatStyle = FlatStyle.Flat, Margin = new Padding(3, 2, 3, 2) };
+        b.Click += delegate { a(); }; findBar.Controls.Add(b); if (replace) replaceOnly.Add(b);
+    }
+    public void ShowFind(bool replace)
+    {
+        foreach (Control c in replaceOnly) c.Visible = replace;
+        findBar.Visible = true; if (Ed.SelectionLength > 0 && Ed.SelectionLength < 100 && Ed.SelectedText.IndexOf('\n') < 0) findBox.Text = Ed.SelectedText;
+        findBox.Focus(); findBox.SelectAll();
+    }
+    void HideFind() { findBar.Visible = false; Ed.Focus(); }
+    void FindNext(bool back)
+    {
+        string q = findBox.Text; if (q.Length == 0) { ShowFind(false); return; }
+        if (!Ed.FindNext(q, caseBox.Checked, back)) Say(Lang.T("Not found: ") + q);
+    }
+    void ReplaceOne() { if (findBox.TextLength > 0 && !Ed.ReplaceNext(findBox.Text, withBox.Text, caseBox.Checked)) Say(Lang.T("Not found: ") + findBox.Text); }
+    void ReplaceAll()
+    {
+        if (findBox.TextLength == 0) return;
+        int n = Ed.ReplaceAll(findBox.Text, withBox.Text, caseBox.Checked);
+        Say(n == 0 ? Lang.T("Not found: ") + findBox.Text : Lang.T("Replaced: ") + n);
     }
 
     // ---- files ----
@@ -385,7 +496,7 @@ public class MainForm : Form
         Doc blank = cur != null && cur.FilePath == null && !Ed.Modified && Ed.TextLength == 0 ? cur : null;
         Doc d = ReadFile(f, blank, out msg, out malware);
         if (d == null) return false;
-        d.NeedsBackup = true; ShowDoc(d); ws.Touch();
+        d.NeedsBackup = true; ShowDoc(d); ws.Touch(); ws.AddRecent(f);
         return true;
     }
 
@@ -411,7 +522,8 @@ public class MainForm : Form
                 d = target ?? AddDoc();
                 LoadInto(d, r);
                 // Content was dropped: do not let Ctrl+S overwrite the original.
-                d.FilePath = r.Blocked > 0 ? null : f;
+                d.FilePath = r.Blocked > 0 || r.Styled ? null : f;
+                if (r.Styled) msg = Lang.T("LightNote does not keep formatting such as bold, colours or links. Opened as a copy; the original file is unchanged.");
                 if (r.Blocked > 0) msg = r.Blocked + Lang.T(" unsafe object(s)/image(s) removed. Opened as a copy; the original file is unchanged.");
             }
             else
@@ -461,6 +573,7 @@ public class MainForm : Form
                 d.Filter = doc.Rich ? Lang.T("Note with images/tables (*.rtf)|*.rtf") : Lang.T("Text (*.txt)|*.txt|Note with images/tables (*.rtf)|*.rtf|All files|*.*");
                 d.DefaultExt = doc.Rich ? "rtf" : "txt";
                 if (target != null) d.FileName = doc.Rich ? Path.GetFileNameWithoutExtension(target) : Path.GetFileName(target);
+                else if (cur.Name.Length > 0) d.FileName = FileName(cur.Name);
                 if (d.ShowDialog(this) != DialogResult.OK) return false;
                 target = d.FileName;
                 if (doc.Rich && !target.EndsWith(".rtf", StringComparison.OrdinalIgnoreCase)) target += ".rtf";
@@ -485,7 +598,7 @@ public class MainForm : Form
             bom.CopyTo(data, 0); body.CopyTo(data, bom.Length);
         }
         Workspace.AtomicWrite(target, data);
-        cur.FilePath = target; cur.Stamp = File.GetLastWriteTimeUtc(target).Ticks;
+        cur.FilePath = target; cur.Stamp = File.GetLastWriteTimeUtc(target).Ticks; ws.AddRecent(target);
         Ed.Modified = false; UpdateTitle(); Ed.Highlight(); ws.Touch();
         status.Text = Lang.T("Saved: ") + target;
     }

@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 public class Doc
@@ -13,14 +14,15 @@ public class Doc
     public string Id = Guid.NewGuid().ToString("N");
     public readonly Editor Ed = new Editor();
     public MainForm Owner;
-    public string AutoTitle = "";
+    public string AutoTitle = "", Name = ""; // Name: chosen by the user
+    public int StoredLength;                 // text length at the last backup
     string file;
     public string FilePath { get { return file; } set { file = value; Ed.Ext = value == null ? "" : Path.GetExtension(value).ToLowerInvariant(); } }
     public Encoding Enc = new UTF8Encoding(false);
     public string Eol = "\r\n";
     public long Stamp;          // last write time of the file as we know it
     public bool NeedsBackup;
-    public string Title { get { return FilePath != null ? Path.GetFileName(FilePath) : AutoTitle.Length > 0 ? AutoTitle : "Untitled"; } }
+    public string Title { get { return FilePath != null ? Path.GetFileName(FilePath) : Name.Length > 0 ? Name : AutoTitle.Length > 0 ? AutoTitle : "Untitled"; } }
 
     public void UpdateAutoTitle()
     {
@@ -35,31 +37,35 @@ public class Doc
     }
 }
 
-// Everything shared by the windows: settings, Memory, and the session that brings all tabs back.
-public class Workspace
+// Enough to bring a closed tab back.
+public class ClosedTab { public string File, Rtf, LangMode, Eol, Name; public Encoding Enc; public long Stamp; public bool Modified; }
+
+// Everything shared by the windows: settings, recent files, and the session that brings all tabs back.
+public partial class Workspace
 {
     public readonly List<MainForm> Windows = new List<MainForm>();
     public MainForm Front;
     public event Action AllClosed;
-    public Theme Theme = Theme.All[1]; public Font EdFont; public bool Wrap = true, AutoCalc = true;
-    public readonly MemoryStore Memory;
+    public Theme Theme = Theme.All[1]; public Font EdFont; public bool Wrap = true, AutoCalc = true, OnTop;
+    public int Zoom = 100; public const int MinZoom = 50, MaxZoom = 400;
+    public readonly List<string> Recent = new List<string>();
+    public readonly List<ClosedTab> Closed = new List<ClosedTab>(); // only in memory, gone when the app exits
     public bool Restoring, Exiting;
 
-    readonly string cfg, sessionDir, index, oldDir;
+    readonly string cfg, sessionDir, index, oldDir, recent, oldMemory;
     readonly System.Windows.Forms.Timer backup = new System.Windows.Forms.Timer { Interval = 1500 };
-    readonly System.Windows.Forms.Timer clip = new System.Windows.Forms.Timer { Interval = 30000 };
     readonly Stopwatch dirtySince = new Stopwatch();
-    string secret;
 
     public Workspace(string dir)
     {
         cfg = Path.Combine(dir, "settings.txt"); oldDir = Path.Combine(dir, "session");
         // Version 2 of the app cannot read encrypted backups, so it must never see them: separate folder.
         sessionDir = Path.Combine(dir, "session2"); index = Path.Combine(sessionDir, "tabs.txt");
+        recent = Path.Combine(dir, "recent.txt"); oldMemory = Path.Combine(dir, "memory.dat");
+        historyDir = Path.Combine(dir, "history"); namesFile = Path.Combine(sessionDir, "names.dat");
         LoadCfg();
-        Memory = new MemoryStore(Path.Combine(dir, "memory.dat"));
-        backup.Tick += delegate { BackupNow(); };
-        clip.Tick += delegate { ClearSecret(); };
+        try { foreach (string f in File.ReadAllLines(recent)) if (f.Length > 0 && Recent.Count < MaxRecent) Recent.Add(f); } catch (Exception) { }
+        backup.Tick += delegate { BackupSoon(); };
     }
 
     public static byte[] Encrypt(byte[] b) { return Vault.Encrypt(b); }
@@ -93,6 +99,8 @@ public class Workspace
             Theme = Theme.Find(l[0]); Wrap = l[1] == "1"; name = l[2];
             float s; if (float.TryParse(l[3], NumberStyles.Float, CultureInfo.InvariantCulture, out s) && s >= 5 && s <= 100) size = s;
             if (l.Length > 4) AutoCalc = l[4] == "1";
+            int z; if (l.Length > 6 && int.TryParse(l[6], out z)) Zoom = Math.Max(MinZoom, Math.Min(MaxZoom, z));
+            OnTop = l.Length > 7 && l[7] == "1";
         }
         catch (Exception) { }
         EdFont = new Font(name, size);
@@ -103,7 +111,7 @@ public class Workspace
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(cfg));
-            File.WriteAllLines(cfg, new[] { Theme.Name, Wrap ? "1" : "0", EdFont.Name, EdFont.SizeInPoints.ToString(CultureInfo.InvariantCulture), AutoCalc ? "1" : "0", Lang.Name });
+            File.WriteAllLines(cfg, new[] { Theme.Name, Wrap ? "1" : "0", EdFont.Name, EdFont.SizeInPoints.ToString(CultureInfo.InvariantCulture), AutoCalc ? "1" : "0", Lang.Name, N(Zoom), OnTop ? "1" : "0" });
         }
         catch (Exception e) { Notify(Lang.T("Settings could not be saved: ") + e.Message); }
     }
@@ -113,9 +121,10 @@ public class Workspace
     {
         try
         {
-            if (!Vault.Change(owner)) return;
+            Settle(); if (!Vault.Change(owner)) return;
+            ProtectHistory();
             foreach (Doc d in Docs) d.NeedsBackup = true; // in case nothing was encrypted before
-            Memory.Save(); if (BackupNow()) Notify(Lang.T("The portable password has been changed."));
+            if (BackupNow()) Notify(Lang.T("The portable password has been changed."));
         }
         catch (Exception e) { Notify(Lang.T("Could not change the password: ") + e.Message); }
     }
@@ -129,7 +138,7 @@ public class Workspace
         {
             Windows.Remove(w); if (Front == w) Front = Windows.Count > 0 ? Windows[0] : null;
             if (Windows.Count > 0) { if (!Exiting) Touch(); return; }
-            backup.Stop(); ClearSecret(); if (AllClosed != null) AllClosed();
+            backup.Stop(); if (AllClosed != null) AllClosed();
         };
         return w;
     }
@@ -160,20 +169,48 @@ public class Workspace
         foreach (var w in Windows.ToArray()) w.Close();
     }
 
-    // ---- secrets on the clipboard ----
-    public void CopyMemory(MemoryItem i)
+    // ---- recent files ----
+    const int MaxRecent = 10;
+    public void AddRecent(string f) { DropRecent(f); Recent.Insert(0, f); while (Recent.Count > MaxRecent) Recent.RemoveAt(MaxRecent); SaveRecent(); }
+    public void DropRecent(string f) { Recent.RemoveAll(delegate(string x) { return string.Equals(x, f, StringComparison.OrdinalIgnoreCase); }); SaveRecent(); }
+    public void ClearRecent() { Recent.Clear(); SaveRecent(); }
+    void SaveRecent()
     {
-        string t = i.Text.Replace("\n", "\r\n"); var d = new DataObject(); d.SetText(t);
-        if (i.Secret) // keep it out of Win+V history, cloud clipboard and clipboard managers
-            foreach (string f in new[] { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard" }) d.SetData(f, new MemoryStream(new byte[4]));
-        Clipboard.SetDataObject(d, true, 5, 50);
-        clip.Stop(); secret = null; if (i.Secret) { secret = t; clip.Start(); }
+        try { Directory.CreateDirectory(Path.GetDirectoryName(recent)); AtomicWrite(recent, new UTF8Encoding(false).GetBytes(string.Join("\n", Recent.ToArray()))); }
+        catch (Exception e) { Notify(Lang.T("Settings could not be saved: ") + e.Message); }
     }
-    void ClearSecret()
+
+    // ---- notes saved with the Memory feature of version 1.2 and older ----
+    public static Func<bool> AskOldMemory = delegate
     {
-        clip.Stop(); if (secret == null) return;
-        try { if (Clipboard.GetText() == secret) Clipboard.Clear(); } catch (System.Runtime.InteropServices.ExternalException) { }
-        secret = null;
+        return MessageBox.Show(Lang.T("The Memory feature has been removed. Your saved items, including passwords, can be opened in a new tab so you can move them somewhere else.\n\nOpen them now? They will be visible on screen. If you choose No, LightNote asks again next time."), "LightNote", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes;
+    };
+    void TakeOldMemory(ref string note)
+    {
+        if (!File.Exists(oldMemory)) return;
+        string keep = oldMemory + ".old"; if (File.Exists(keep)) keep = oldMemory + ".old-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+        try
+        {
+            var b = new StringBuilder(); int n;
+            try
+            {
+                using (var r = new BinaryReader(new MemoryStream(Decrypt(File.ReadAllBytes(oldMemory)))))
+                {
+                    if (r.ReadInt32() != 1) throw new InvalidDataException(Lang.T("unknown version"));
+                    n = r.ReadInt32();
+                    for (int i = 0; i < n; i++) { b.Append("## ").Append(r.ReadString()).Append('\n').Append(r.ReadString()).Append("\n\n"); r.ReadBoolean(); }
+                }
+            }
+            catch (IOException e) { if (!(e is EndOfStreamException)) throw; File.Move(oldMemory, keep); note = Lang.T("Old Memory data could not be read. The file was kept at ") + keep; return; }
+            if (n > 0)
+            {
+                if (!AskOldMemory()) return;
+                Doc d = Front.AddDoc(); d.Ed.Text = "MEMORY\n\n" + b; d.Ed.LangMode = "off"; d.Ed.Modified = true; d.NeedsBackup = true; Front.ShowDoc(d);
+                if (!BackupNow()) return; // the tab is not stored yet: keep the original in place
+            }
+            File.Move(oldMemory, keep);
+        }
+        catch (Exception e) { note = Lang.T("Old Memory data could not be read. The file was kept at ") + oldMemory + " (" + e.Message + ")"; }
     }
 
     // ---- session ----
@@ -187,15 +224,69 @@ public class Workspace
         if (!backup.Enabled || dirtySince.ElapsedMilliseconds < 15000) { backup.Stop(); backup.Start(); }
     }
 
+    // Timer backup: only reading the text out of the editor happens here; cleaning, encrypting and writing run in the
+    // background so the window does not freeze. Everything that must be certain (closing, updating) uses BackupNow.
+    class Job { public readonly List<Doc> Docs = new List<Doc>(); public readonly List<string> Rtf = new List<string>(), Path = new List<string>(); public readonly List<bool> Shrunk = new List<bool>(); public Exception Error; public Task Work; }
+    Job job; int waits;
+    void BackupSoon()
+    {
+        backup.Stop();
+        // Not in the middle of scrolling, and one at a time.
+        if (job != null || Editor.SinceScroll < 1200 && waits++ < 20) { backup.Interval = 1500; backup.Start(); return; }
+        waits = 0; dirtySince.Reset(); var sw = Stopwatch.StartNew(); var j = new Job();
+        try
+        {
+            Directory.CreateDirectory(sessionDir);
+            foreach (Doc d in Docs)
+            {
+                if (!d.NeedsBackup) continue;
+                if (d.FilePath == null) d.UpdateAutoTitle();
+                if (Stored(d)) { j.Rtf.Add(d.Ed.Rtf); j.Path.Add(BackupPath(d)); j.Shrunk.Add(Shrunk(d)); j.Docs.Add(d); }
+                d.NeedsBackup = false;
+            }
+        }
+        catch (Exception e) { j.Error = e; Done(j); return; }
+        backup.Interval = Pause(sw);
+        string font = EdFont.Name; float size = EdFont.SizeInPoints; var ui = SynchronizationContext.Current;
+        job = j; bool big = false; foreach (string s in j.Rtf) if (s.Length > 2000000) big = true;
+        j.Work = Task.Run(delegate
+        {
+            try { for (int i = 0; i < j.Rtf.Count; i++) { Store(j.Path[i], Pack(j.Rtf[i], font, size), j.Shrunk[i]); j.Rtf[i] = null; } }
+            catch (Exception e) { j.Error = e; }
+            if (big) Trim();
+            ui.Post(delegate { if (job == j) { job = null; Done(j); } }, null);
+        });
+    }
+    // Loading or backing up images leaves hundreds of MB of dead buffers that .NET would otherwise keep for a long time.
+    static void Trim()
+    {
+        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect();
+    }
+    void Done(Job j)
+    {
+        if (j.Error == null) try { WriteIndex(); } catch (Exception e) { j.Error = e; }
+        if (j.Error != null) { foreach (Doc d in j.Docs) d.NeedsBackup = true; Failed(j.Error); return; }
+        foreach (var w in Windows) w.UpdateTitle();
+        if (historyError != null) { Notify(Lang.T("The version history could not be updated: ") + historyError); historyError = null; }
+    }
+    // Waits for a background backup that is still being written.
+    void Settle() { Job j = job; if (j == null) return; j.Work.Wait(); if (job == j) { job = null; Done(j); } }
+    void Failed(Exception e) { LastError = Lang.T("Session backup failed: ") + e.Message; Notify(LastError); dirtySince.Start(); backup.Interval = 10000; backup.Start(); }
+    // Large notes are backed up less often so typing stays smooth.
+    static int Pause(Stopwatch sw) { return (int)Math.Max(1500, Math.Min(60000, sw.ElapsedMilliseconds * 20)); }
+    static bool Shrunk(Doc d) { int was = d.StoredLength; d.StoredLength = d.Ed.TextLength; return was > 50 && d.StoredLength < was * 0.7; }
+    static bool Stored(Doc d) { return d.Ed.Modified || d.FilePath == null || d.Ed.TextLength < 5000000; }
+    static byte[] Pack(string rtf, string font, float size) { return Encrypt(Encoding.ASCII.GetBytes(SafeRtf.Parse(rtf).ToRtf(font, size, Color.Black))); }
+
     public string LastError = "";
     public bool BackupNow()
     {
-        backup.Stop(); dirtySince.Reset();
+        Settle(); backup.Stop(); dirtySince.Reset();
         var sw = Stopwatch.StartNew();
         try { SaveSession(); }
-        catch (Exception e) { LastError = Lang.T("Session backup failed: ") + e.Message; Notify(LastError); dirtySince.Start(); backup.Interval = 10000; backup.Start(); return false; }
-        // Large notes are backed up less often so typing stays smooth.
-        backup.Interval = (int)Math.Max(1500, Math.Min(60000, sw.ElapsedMilliseconds * 20));
+        catch (Exception e) { Failed(e); return false; }
+        backup.Interval = Pause(sw);
         foreach (var w in Windows) w.UpdateTitle();
         return true;
     }
@@ -207,16 +298,16 @@ public class Workspace
         {
             if (!d.NeedsBackup) continue;
             if (d.FilePath == null) d.UpdateAutoTitle();
-            if (d.Ed.Modified || d.FilePath == null || d.Ed.TextLength < 5000000)
-                AtomicWrite(BackupPath(d), Encrypt(Encoding.ASCII.GetBytes(SafeRtf.Parse(d.Ed.Rtf).ToRtf(EdFont.Name, EdFont.SizeInPoints, Color.Black))));
+            if (Stored(d)) Store(BackupPath(d), Pack(d.Ed.Rtf, EdFont.Name, EdFont.SizeInPoints), Shrunk(d));
             d.NeedsBackup = false;
         }
         WriteIndex();
     }
     public void Forget(Doc d)
     {
+        Settle(); // it may be writing the very file that is deleted here
         // Index first: a crash in between must never leave it pointing at a deleted backup.
-        try { WriteIndex(); File.Delete(BackupPath(d)); }
+        try { WriteIndex(); File.Delete(BackupPath(d)); DropHistory(d.Id); }
         catch (Exception e) { Notify(Lang.T("Could not update the session: ") + e.Message); }
     }
 
@@ -233,6 +324,7 @@ public class Workspace
                 sb.Append(string.Join("\t", new[] { "D", d.Ed.LangMode, d.Id, d == w.Current ? "1" : "0", d.Ed.Modified ? "1" : "0", N(d.Stamp),
                     N(d.Enc.CodePage), d.Enc.GetPreamble().Length > 0 ? "1" : "0", d.Eol == "\n" ? "1" : "0", N(d.Ed.SelectionStart), d.FilePath ?? "" })).Append('\n');
         }
+        SaveNames();
         AtomicWrite(index, new UTF8Encoding(false).GetBytes(sb.ToString()));
     }
 
@@ -282,7 +374,7 @@ public class Workspace
                         {
                             string raw = ReadBackup(f, out plain);
                             if (w == null) w = NewWindow();
-                            Doc d = w.AddDoc(); d.Id = id; MainForm.LoadInto(d, SafeRtf.Parse(raw)); d.UpdateAutoTitle(); d.Ed.Modified = true; d.NeedsBackup = true;
+                            Doc d = w.AddDoc(); d.Id = id; d.Name = NameOf(id); MainForm.LoadInto(d, SafeRtf.Parse(raw)); d.UpdateAutoTitle(); d.Ed.Modified = true; d.NeedsBackup = true;
                             note = Lang.T("The tab list was damaged; contents were restored from backups.");
                         }
                         catch (Exception e) { note = Lang.T("A backup could not be read: ") + e.Message; }
@@ -294,7 +386,7 @@ public class Workspace
 
     public void Start()
     {
-        Restoring = true; string note = Memory.Problem; MainForm w = null; Doc active = null;
+        Restoring = true; string note = null; MainForm w = null; Doc active = null; LoadNames(ref note);
         Load(sessionDir, ref w, ref active, ref note);
         // Tabs left by the previous version (also if it was used again later) are taken over.
         var before = new HashSet<Doc>(Docs); var moved = new List<string>();
@@ -311,8 +403,11 @@ public class Workspace
         if (moved.Count > 0 && BackupNow()) // only remove the old copies once the new ones are written
             try { File.Delete(Path.Combine(oldDir, "tabs.txt")); foreach (string id in moved) File.Delete(Path.Combine(oldDir, id + ".rtf")); }
             catch (Exception e) { note = Lang.T("The old session could not be deleted: ") + e.Message; }
+        TakeOldMemory(ref note);
         foreach (Doc d in Docs) if (d.NeedsBackup) { Touch(); break; }
+        CleanHistory();
         if (note != null) Notify(note);
+        Trim();
     }
     static void Finish(MainForm w, Doc active) { if (w != null && w.Docs.Count > 0) w.ShowDoc(active ?? w.Docs[0]); }
 
@@ -341,7 +436,7 @@ public class Workspace
             d.NeedsBackup = plain; // rewrite old unencrypted backups
             if (file != null && !File.Exists(file)) note = Lang.T("Original file not found, contents taken from the backup: ") + file;
         }
-        d.Id = v[2]; d.Ed.LangMode = v[1];
+        d.Id = v[2]; d.Ed.LangMode = v[1]; d.Name = NameOf(d.Id); d.StoredLength = d.Ed.TextLength;
         int sel; if (int.TryParse(v[9], out sel) && sel >= 0 && sel <= d.Ed.TextLength) { d.Ed.Select(sel, 0); d.Ed.ScrollToCaret(); }
         return d;
     }

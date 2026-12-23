@@ -6,7 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Windows.Forms;
 
-// Encryption of everything the app stores by itself (Memory and session backups).
+// Encryption of everything the app stores by itself (session backups).
 // Installed version: DPAPI, tied to the Windows account. Portable version: a password, so it works on any PC.
 public static class Vault
 {
@@ -121,7 +121,7 @@ public class PasswordForm : Form
     {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
         Text = "LightNote Portable"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-        var info = new Label { Left = 14, Top = 12, Width = 332, Height = create ? 70 : 20, Text = create ? Lang.T("Create a password to lock Memory and unsaved tabs. You will need it every time you open LightNote Portable, and it cannot be recovered.\nLeave it blank for no lock (data is not encrypted).") : Lang.T("Enter your password:") };
+        var info = new Label { Left = 14, Top = 12, Width = 332, Height = create ? 70 : 20, Text = create ? Lang.T("Create a password to lock your unsaved tabs. You will need it every time you open LightNote Portable, and it cannot be recovered.\nLeave it blank for no lock (data is not encrypted).") : Lang.T("Enter your password:") };
         a.Top = create ? 90 : 36; b.Top = 144; int y = create ? 188 : 88;
         var err = new Label { Left = 14, Top = create ? 192 : 64, Width = 160, AutoSize = true, ForeColor = Color.Firebrick, Text = error };
         var ok = new Button { Text = "OK", Left = 176, Top = y, Width = 80, DialogResult = DialogResult.OK }; var no = new Button { Text = Lang.T("Cancel"), Left = 266, Top = y, Width = 80, DialogResult = DialogResult.Cancel };

@@ -34,7 +34,7 @@ public partial class Editor
         protected override void WndProc(ref Message m) { if (m.Msg == 0x84) m.Result = (IntPtr)(-1); else base.WndProc(ref m); }
     }
 
-    public event Action<string> SaveToMemory; public event Action AskTable;
+    public event Action AskTable;
     readonly Overlay[] lines = Array.ConvertAll(new[] { 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1 }, delegate(int i) { var o = new Overlay { Grip = i > 0 }; if (i > 0) o.BackColor = Color.White; return o; }); // 4 edges, 8 grips
     Label menuCol; int hoverTable = -1, hoverCol;
     Hot drag; Point dragAt; string rawCache; bool hinted;
@@ -89,13 +89,92 @@ public partial class Editor
     public new int GetCharIndexFromPosition(Point p) { return (int)PosFromPoint(Handle, 0xD7, IntPtr.Zero, ref p); }
     [DllImport("user32.dll", EntryPoint = "SendMessage")] static extern IntPtr PosFromPoint(IntPtr h, int m, IntPtr w, ref Point p);
     public new void SelectAll() { Select(0, -1); }
-    public bool FindNext(string q)
+    static StringComparison How(bool matchCase) { return matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase; }
+    // Searches from the cursor and continues at the other end.
+    public bool FindNext(string q, bool matchCase = false, bool back = false)
     {
-        string t = RawCached(); int from = Math.Min(t.Length, SelectionStart + SelectionLength);
-        int i = t.IndexOf(q, from, StringComparison.OrdinalIgnoreCase); if (i < 0) i = t.IndexOf(q, StringComparison.OrdinalIgnoreCase);
+        string t = RawCached(); int i, from = Math.Min(t.Length, SelectionStart + SelectionLength); var how = How(matchCase);
+        if (q.Length == 0) return false;
+        if (back)
+        {
+            int before = Math.Min(t.Length, SelectionStart);
+            i = before > 0 ? t.LastIndexOf(q, before - 1, how) : -1; if (i < 0 && t.Length > 0) i = t.LastIndexOf(q, t.Length - 1, how);
+        }
+        else { i = t.IndexOf(q, from, how); if (i < 0) i = t.IndexOf(q, how); }
         if (i < 0) return false;
-        int row = RowAt(t, i); if (row >= 0 && HiddenRows > 0 && IsHidden(row)) ShowAllRows();
-        Select(i, q.Length); ScrollToCaret(); return true;
+        Show(i, q.Length); return true;
+    }
+    public void Show(int at, int length)
+    {
+        int row = RowAt(RawCached(), at); if (row >= 0 && HiddenRows > 0 && IsHidden(row)) ShowAllRows();
+        Select(at, length); ScrollToCaret();
+    }
+    // Replaces the selected match, then moves on. The first call only finds.
+    public bool ReplaceNext(string q, string with, bool matchCase)
+    {
+        if (q.Length > 0 && SelectionLength == q.Length && string.Equals(SelectedText, q, How(matchCase))) SelectedText = with;
+        return FindNext(q, matchCase);
+    }
+    public int ReplaceAll(string q, string with, bool matchCase)
+    {
+        string t = RawCached(); var at = new List<int>(); if (q.Length == 0) return 0;
+        for (int i = t.IndexOf(q, How(matchCase)); i >= 0; i = t.IndexOf(q, i + q.Length, How(matchCase))) at.Add(i);
+        if (at.Count == 0) return 0;
+        bulk = true; Native.SendMessage(Handle, 0x0B, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            if (t.IndexOf('\uFFF9') < 0 && t.IndexOf('\uFFFC') < 0)
+            {
+                // Plain text: one edit, so one Ctrl+Z takes it all back.
+                int a = at[0], z = at[at.Count - 1] + q.Length, p = a; var b = new StringBuilder();
+                foreach (int i in at) { b.Append(t, p, i - p).Append(with); p = i + q.Length; }
+                Select(a, z - a); SelectedText = b.ToString().Replace('\r', '\n');
+            }
+            else // from the end, so earlier positions stay valid and tables and images are not touched
+                for (int i = at.Count - 1; i >= 0; i--) { Select(at[i], q.Length); SelectedText = with; }
+            Select(at[0], 0);
+        }
+        finally { bulk = false; Native.SendMessage(Handle, 0x0B, (IntPtr)1, IntPtr.Zero); Invalidate(); base.OnSelectionChanged(EventArgs.Empty); }
+        return at.Count;
+    }
+
+    // ---- lines and words. A table row counts as one line. Very long notes use the control's own (wrapped) lines. ----
+    static bool LineEnd(string t, int i) { return t[i] == '\v' || t[i] == '\r' && (i == 0 || t[i - 1] != '\uFFF9'); }
+    public void Position(out int line, out int col)
+    {
+        int p = SelectionStart; line = 1;
+        if (TextLength > MaxHighlight) { line = GetLineFromCharIndex(p) + 1; col = p - GetFirstCharIndexOfCurrentLine() + 1; return; }
+        string t = RawCached(); int start = 0; p = Math.Min(p, t.Length);
+        for (int i = 0; i < p; i++) if (LineEnd(t, i)) { line++; start = i + 1; }
+        col = p - start + 1;
+    }
+    public int LineCount
+    {
+        get
+        {
+            if (TextLength > MaxHighlight) return GetLineFromCharIndex(TextLength) + 1;
+            string t = RawCached(); int n = 1; for (int i = 0; i < t.Length - 1; i++) if (LineEnd(t, i)) n++; // the last char is the control's own end mark
+            return n;
+        }
+    }
+    public void GoToLine(int line)
+    {
+        int at = 0;
+        if (TextLength > MaxHighlight) at = Math.Max(0, GetFirstCharIndexFromLine(line - 1));
+        else { string t = RawCached(); for (int i = 0; i < t.Length && line > 1; i++) if (LineEnd(t, i)) { line--; at = i + 1; } }
+        Select(at, 0); ScrollToCaret(); Focus();
+    }
+    string counted; int words;
+    public int Words // -1 for very long notes, to keep typing smooth
+    {
+        get
+        {
+            if (TextLength > MaxHighlight) return -1;
+            string t = RawCached(); if ((object)t == (object)counted) return words;
+            words = 0; bool inside = false;
+            foreach (char c in t) { bool w = char.IsLetterOrDigit(c); if (w && !inside) words++; inside = w || inside && (c == '\'' || c == '\u2019' || c == '-' || c == '.' || c == ',' || c == '_'); }
+            counted = t; return words;
+        }
     }
 
     bool GetRow(int cp, out RowParm r, out CellParm[] c)
@@ -204,12 +283,14 @@ public partial class Editor
     static Point At(Message m) { long l = m.LParam.ToInt64(); return new Point((short)(l & 0xFFFF), (short)((l >> 16) & 0xFFFF)); }
     bool Mouse(ref Message m)
     {
+        if (drag == null && (m.Msg == 0x20 || m.Msg == 0x200) && SinceScroll < 150) return false; // no hover work while the content moves
         switch (m.Msg)
         {
             case 0x20: // set cursor
                 if ((m.LParam.ToInt64() & 0xFFFF) != 1 || menuCol == null) return false;
-                Hot h = drag ?? Find(PointToClient(MousePos())); if (h == null) return false;
-                Cursor.Current = h.Cursor; m.Result = (IntPtr)1; return true;
+                Point at = PointToClient(MousePos()); Hot h = drag ?? Find(at);
+                bool hand = h == null && ClientRectangle.Contains(at) && (BoxAt(at) >= 0 || ModifierKeys == Keys.Control && UrlAt(at) != null); if (h == null && !hand) return false;
+                Cursor.Current = hand ? Cursors.Hand : h.Cursor; m.Result = (IntPtr)1; return true;
             case 0x200:
                 Point p = At(m);
                 if (drag != null) { dragAt = p; ShowDrag(); return true; }
@@ -218,11 +299,11 @@ public partial class Editor
                 if (h == null) return false;
                 Cursor.Current = h.Cursor; return true;
             case 0x201:
-                h = Find(At(m)); if (h == null) { HideHover(); return false; }
+                h = Find(At(m)); if (h == null) { HideHover(); return ClickExtra(At(m)); }
                 Focus(); HideHover(); drag = h; dragAt = At(m); h.Start = h.Kind == Kind.Row ? dragAt.Y : dragAt.X; if (h.Kind == Kind.Image && h.Dx == 0) h.Start = dragAt.Y;
                 Capture = true; ShowDrag(); return true;
             case 0x203:
-                h = Find(At(m)); if (h == null) return false;
+                h = Find(At(m)); if (h == null) return ToggleBox(At(m)); // quick second click on a checkbox
                 if (h.Kind == Kind.Column) AutoFit(h.Cp, h.Col);
                 return true;
             case 0x202:
@@ -275,6 +356,7 @@ public partial class Editor
         else if (RawCached().IndexOf('\uFFFC') >= 0 && ImageAt(RawCached(), p, 0, out box) >= 0) Frame(box);
         else if (lines[1].Visible) HideLines();
         if (h != null) { Say(h.Kind == Kind.Image ? Lang.T("Drag to resize the image") : h.Kind == Kind.Column ? Lang.T("Drag to change the column width, double-click to fit") : Lang.T("Drag to change the row height")); hinted = true; }
+        else if (UrlAt(p) != null) { Say(Lang.T("Ctrl+click to open the link")); hinted = true; }
         else if (hinted) { hinted = false; base.OnSelectionChanged(EventArgs.Empty); } // status bar back to normal
 
         string t = RawCached(); if (t.IndexOf('\uFFF9') < 0) return;
@@ -451,6 +533,8 @@ public partial class Editor
         Add(q, "Undo", "Ctrl+Z", CanUndo, Undo); Add(q, "Redo", "Ctrl+Y", CanRedo, Redo); q.Add(new ToolStripSeparator());
         Add(q, "Cut", "Ctrl+X", sel, Cut); Add(q, "Copy", "Ctrl+C", sel, Copy); Add(q, "Paste", "Ctrl+V", true, SafePaste); Add(q, Lang.T("Delete"), "Del", sel, delegate { SelectedText = ""; });
         Add(q, Lang.T("Select all"), "Ctrl+A", TextLength > 0, SelectAll);
+        string url = UrlAt(SelectionStart); if (url != null) Add(q, Lang.T("Open link"), "Ctrl+Click", true, delegate { OpenUrl(url); });
+        Add(q, Lang.T("Checklist"), "Ctrl+Shift+C", true, Checklist);
         string t = RawCached(); int at = SelectionStart;
         if (SelectionLength == 1 && at < t.Length && t[at] == '\uFFFC')
         {
@@ -472,8 +556,6 @@ public partial class Editor
             Add(q, Lang.T("Sum the numbers above"), "Ctrl+Alt+S", true, SumColumn);
         }
         else Add(q, sel && SelectedText.IndexOf('\t') >= 0 ? Lang.T("Convert to table") : Lang.T("Insert table..."), "Ctrl+Alt+T", true, delegate { if (AskTable != null) AskTable(); });
-        q.Add(new ToolStripSeparator());
-        Add(q, Lang.T("Save to Memory..."), "Ctrl+Shift+M", sel, delegate { if (SaveToMemory != null) SaveToMemory(SelectedText); });
     }
     void AskInsert(TableOp op)
     {
@@ -497,12 +579,12 @@ public class CountForm : Form
 {
     readonly NumericUpDown n = new NumericUpDown { Left = 120, Top = 12, Width = 70, Minimum = 1, Value = 1 };
     public int Count { get { return (int)n.Value; } set { n.Value = value; } }
-    public CountForm(Theme t, string title, string label, int max)
+    public CountForm(Theme t, string title, string label, int max, string button = null)
     {
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi; Font = new Font("Segoe UI", 9f);
         Text = title; FormBorderStyle = FormBorderStyle.FixedToolWindow; ShowInTaskbar = false; ClientSize = new Size(204, 82); BackColor = t.Bar; ForeColor = t.Fore;
         n.Maximum = max; n.BackColor = t.Back; n.ForeColor = t.Fore;
-        var ok = new Button { Text = Lang.T("Insert"), Left = 100, Top = 46, Width = 90, Height = 26, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat }; ok.FlatAppearance.BorderColor = t.Hover;
+        var ok = new Button { Text = button ?? Lang.T("Insert"), Left = 100, Top = 46, Width = 90, Height = 26, DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat }; ok.FlatAppearance.BorderColor = t.Hover;
         Controls.AddRange(new Control[] { new Label { Text = label, Left = 12, Top = 15, AutoSize = true }, n, ok }); AcceptButton = ok;
         KeyPreview = true; KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) DialogResult = DialogResult.Cancel; };
         Shown += delegate { n.Focus(); n.Select(0, 9); }; // type the number right away
